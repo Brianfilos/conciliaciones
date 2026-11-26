@@ -346,7 +346,7 @@ class ProcesadorCaldas:
             if exc_col:
                 val = _num(r.get(exc_col))
                 if val:
-                    det_rows.append(self._det_row(consec, "OCC-209", "X", -abs(val)))
+                    det_rows.append(self._det_row(consec, "OCC-209", "X", abs(val)))
 
         df_det = pd.DataFrame(det_rows) if det_rows else self._empty_det()
 
@@ -366,7 +366,9 @@ class ProcesadorCaldas:
             tc = _col(dec, "24. TOTAL")
             df_enc.at[idx, "total_a_pagar"] = pd.to_numeric(r.get(tc, None), errors="coerce") if tc else None
 
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        # "X" = centro_costo de la retención practicada en exceso (ver arriba): se guarda y
+        # se ve positiva, pero resta del total internamente.
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan_centro={"X"})
         return df_enc, df_det
 
     # ── RETE ─────────────────────────────────────────────────────────────────
@@ -412,11 +414,11 @@ class ProcesadorCaldas:
                 if val:
                     det_rows.append(self._det_row(consec, "OCC-23", "", val))
 
-            # Retención practicada en exceso / indebida (negativo)
+            # Retención practicada en exceso / indebida
             if exc_col:
                 val = _num(r.get(exc_col))
                 if val:
-                    det_rows.append(self._det_row(consec, "OCC-209", "", -abs(val)))
+                    det_rows.append(self._det_row(consec, "OCC-209", "", abs(val)))
 
         df_det = pd.DataFrame(det_rows) if det_rows else self._empty_det()
 
@@ -435,7 +437,10 @@ class ProcesadorCaldas:
             df_enc.at[idx, "descripcion"] = f"PAGO RETENCIÓN {per} AÑO {ano} Radicado No. {consec}"
             df_enc.at[idx, "total_a_pagar"] = pd.to_numeric(r.get(tot_col, None), errors="coerce") if tot_col else None
 
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        # "OCC-209" aquí es solo la retención practicada en exceso (la retención genuina
+        # por clasificación usa "OCC-993"): se guarda y se ve positiva, pero resta del
+        # total internamente.
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan={"OCC-209"})
         return df_enc, df_det
 
     # ── DECLARE Y PAGUE ───────────────────────────────────────────────────────

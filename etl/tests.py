@@ -1673,13 +1673,14 @@ class ExtraColumnaMasPobladaTests(TestCase):
         self.assertEqual(fila.iloc[0]["valor_unitario"], 523738)
 
 
-class ConceptoExcesoEsNegativoTests(TestCase):
+class ConceptoExcesoSiguePositivoTests(TestCase):
     """La "retención practicada en exceso" (GOBS: renglón 22) es un DESCUENTO sobre el
-    total (23. TOTAL A PAGAR = 18. Total retenciones - 22. Exceso), no un concepto más a
-    sumar. _extra() la traía con el signo positivo que declara GOBS, así que quedaba sumada
-    junto a Comercial/Servicios y ajustar_detalle_al_total() la escalaba proporcionalmente
-    igual que a las demás — el total sí cuadraba, pero los conceptos individuales quedaban
-    muy por debajo de su valor real.
+    total (23. TOTAL A PAGAR = 18. Total retenciones - 22. Exceso), pero su valor se
+    guarda y se ve SIEMPRE positivo — igual que lo muestra GOBS — en el detalle, el
+    dashboard y los exportes. El conocimiento de que ese concepto resta vive solo puertas
+    adentro, en ajustar_detalle_al_total() (parámetro restan/restan_centro), para que no
+    quede sumado junto a Comercial/Servicios y escalado proporcionalmente igual que ellos
+    (eso sí achicaba conceptos que ya eran correctos, aunque el total diera).
 
     Caso real: Copacabana, consecutivo 9030037713 — Comercial retenido $24.000, Servicios
     retenido $2.297.653, Exceso $753.548, TOTAL A PAGAR (GOBS) $1.568.105
@@ -1701,30 +1702,33 @@ class ConceptoExcesoEsNegativoTests(TestCase):
         import pandas as pd
         return pd.DataFrame([fila])
 
-    def test_el_concepto_exceso_queda_negativo(self):
+    def test_el_concepto_exceso_se_ve_positivo(self):
         from etl.services.copacabana import ProcesadorCopacabana
         proc = ProcesadorCopacabana("CXC_RETE", {"declaraciones": self._dec()}, self.mun)
         _, df_det = proc._rete()
         exceso = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_EXC_RETE]
         self.assertEqual(len(exceso), 1)
-        self.assertEqual(exceso.iloc[0]["valor_total"], -753548)
+        self.assertEqual(exceso.iloc[0]["valor_total"], 753548)
 
-    def test_los_conceptos_no_se_escalan_si_ya_cuadran_restando_el_exceso(self):
-        """Con el exceso ya negativo, Comercial + Servicios + Exceso ya suman exacto el
-        total_a_pagar — ajustar_detalle_al_total() no debe tocarlos (antes del fix, los
-        achicaba a casi la mitad para forzar el cuadre con el exceso mal sumado)."""
+    def test_los_conceptos_no_se_escalan_aunque_el_exceso_se_vea_positivo(self):
+        """Comercial + Servicios - Exceso ya cuadra con el total_a_pagar; aunque el exceso
+        se guarde positivo, ajustar_detalle_al_total() debe reconocer internamente que
+        resta y no escalar nada (antes del fix, lo sumaba y achicaba todo a casi la mitad
+        para forzar el cuadre)."""
         from etl.services.copacabana import ProcesadorCopacabana
         proc = ProcesadorCopacabana("CXC_RETE", {"declaraciones": self._dec()}, self.mun)
         _, df_det = proc._rete()
         comercial = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_COM_RETE].iloc[0]["valor_total"]
         servicios = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_SER_RETE].iloc[0]["valor_total"]
+        exceso = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_EXC_RETE].iloc[0]["valor_total"]
         self.assertEqual(comercial, 24000)
         self.assertEqual(servicios, 2297653)
-        self.assertEqual(round(comercial + servicios - 753548), 1568105)
+        self.assertEqual(exceso, 753548)
+        self.assertEqual(round(comercial + servicios - exceso), 1568105)
 
-    def test_estrella_tambien_queda_con_el_exceso_negativo(self):
-        """Mismo bug, misma solución: Estrella sobrescribe _rete() con su propia búsqueda
-        de columnas, pero comparte el defecto de no negar el exceso."""
+    def test_estrella_tambien_lo_deja_positivo(self):
+        """Mismo caso, mismo criterio: Estrella sobrescribe _rete() con su propia búsqueda
+        de columnas."""
         from etl.services.estrella import ProcesadorEstrella
         mun = Municipio.objects.create(codigo="ESTREXC", nombre="Estrella Exceso Test")
         dec = self._dec(**{
@@ -1737,7 +1741,45 @@ class ConceptoExcesoEsNegativoTests(TestCase):
         _, df_det = proc._rete()
         exceso = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_EXC_RETE]
         self.assertEqual(len(exceso), 1)
-        self.assertEqual(exceso.iloc[0]["valor_total"], -753548)
+        self.assertEqual(exceso.iloc[0]["valor_total"], 753548)
+
+    def test_envigado_tambien_lo_deja_positivo(self):
+        """Envigado identifica el exceso por codigo_concepto en blanco (no tiene código
+        propio en GOBS), no por su signo — ver CONCEPTO_RETE/_det_row en envigado.py."""
+        import pandas as pd
+        from etl.services.envigado import ProcesadorEnvigado
+        mun = Municipio.objects.create(codigo="ENVEXC", nombre="Envigado Exceso Test")
+        dec = pd.DataFrame([{
+            "Consecutivo 1": 900, "Fecha de presentacion": "2026-05-10",
+            "Fecha Pago": "2026-05-15", "Estado Pago": "Pendiente de pago",
+            "1. Periodo declarado": "Bimestre 3", "1.1 Año": 2026,
+            "CedulaNIT del productor": "800205579", "Nombre del productor": "TRAVESA SAS",
+            "18. Total retenciones del periodo": 2321653,
+            "23. Total a pagar": 1568105,
+        }])
+        proc = ProcesadorEnvigado("CXC_RETE", {"declaraciones": dec}, mun)
+        _, df_det = proc._rete()
+        exceso = df_det[df_det["centro_costo"] == "RETENCION PRACTICADA EN EXCESO"]
+        self.assertEqual(len(exceso), 1)
+        self.assertEqual(exceso.iloc[0]["valor_total"], 753548)
+
+    def test_caldas_auto_tambien_lo_deja_positivo(self):
+        """Caldas identifica el exceso de AUTO por centro_costo="X" (la retención genuina
+        por clasificación I/C/S usa el mismo codigo_concepto OCC-209), no por su signo."""
+        import pandas as pd
+        from etl.services.caldas import ProcesadorCaldas
+        mun = Municipio.objects.create(codigo="CALEXC", nombre="Caldas Exceso Test")
+        dec = pd.DataFrame([{
+            "Consecutivo": 700, "1.1 Año": 2026, "1. Periodo declarado": "Bimestre 3",
+            "20.1 Valor sanciones": 0, "21. Intereses": 0,
+            "23. Retencion en exceso": 753548, "24. TOTAL": 1568105,
+        }])
+        act = pd.DataFrame(columns=["Consecutivo"])
+        proc = ProcesadorCaldas("CXC_AUTO", {"declaraciones": dec, "actividades": act}, mun)
+        _, df_det = proc._auto()
+        exceso = df_det[(df_det["codigo_concepto"] == "OCC-209") & (df_det["centro_costo"] == "X")]
+        self.assertEqual(len(exceso), 1)
+        self.assertEqual(exceso.iloc[0]["valor_total"], 753548)
 
 
 class AjustarDetalleAlTotalTests(TestCase):
@@ -1797,6 +1839,38 @@ class AjustarDetalleAlTotalTests(TestCase):
         ])
         ajustado = ajustar_detalle_al_total(df_enc, df_det)
         self.assertEqual(ajustado.iloc[0]["valor_total"], 500.0)
+
+    def test_restan_no_escala_si_el_concepto_marcado_ya_cuadra_restando(self):
+        """restan: un concepto guardado positivo que internamente resta — si
+        Comercial(24000) + Servicios(2297653) - Exceso(753548) ya da el total, no debe
+        escalarse nada (ni siquiera el exceso, que sigue positivo)."""
+        import pandas as pd
+        from etl.services.base import ajustar_detalle_al_total
+        df_enc = pd.DataFrame([{"consecutivo_cxc": "Z", "total_a_pagar": 1568105.0}])
+        df_det = pd.DataFrame([
+            {"consecutivo_cxc": "Z", "codigo_concepto": "COM", "valor_unitario": 24000.0, "valor_total": 24000.0},
+            {"consecutivo_cxc": "Z", "codigo_concepto": "SER", "valor_unitario": 2297653.0, "valor_total": 2297653.0},
+            {"consecutivo_cxc": "Z", "codigo_concepto": "EXC", "valor_unitario": 753548.0, "valor_total": 753548.0},
+        ])
+        ajustado = ajustar_detalle_al_total(df_enc, df_det, restan={"EXC"})
+        self.assertEqual(ajustado[ajustado["codigo_concepto"] == "COM"].iloc[0]["valor_total"], 24000.0)
+        self.assertEqual(ajustado[ajustado["codigo_concepto"] == "SER"].iloc[0]["valor_total"], 2297653.0)
+        self.assertEqual(ajustado[ajustado["codigo_concepto"] == "EXC"].iloc[0]["valor_total"], 753548.0)
+
+    def test_restan_centro_funciona_igual_que_restan_por_codigo(self):
+        """restan_centro: variante por centro_costo, para cuando el mismo codigo_concepto
+        se reusa tanto para un concepto que resta como para uno que no (ej. Caldas
+        OCC-209 por clasificación I/C/S vs. OCC-209 de exceso con centro_costo="X")."""
+        import pandas as pd
+        from etl.services.base import ajustar_detalle_al_total
+        df_enc = pd.DataFrame([{"consecutivo_cxc": "W", "total_a_pagar": 1568105.0}])
+        df_det = pd.DataFrame([
+            {"consecutivo_cxc": "W", "codigo_concepto": "OCC-209", "centro_costo": "I", "valor_unitario": 2321653.0, "valor_total": 2321653.0},
+            {"consecutivo_cxc": "W", "codigo_concepto": "OCC-209", "centro_costo": "X", "valor_unitario": 753548.0, "valor_total": 753548.0},
+        ])
+        ajustado = ajustar_detalle_al_total(df_enc, df_det, restan_centro={"X"})
+        self.assertEqual(ajustado[ajustado["centro_costo"] == "I"].iloc[0]["valor_total"], 2321653.0)
+        self.assertEqual(ajustado[ajustado["centro_costo"] == "X"].iloc[0]["valor_total"], 753548.0)
 
 
 class ExportCompletoServiceTests(TestCase):

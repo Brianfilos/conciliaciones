@@ -308,12 +308,12 @@ class ProcesadorEstrella(ProcesadorBase):
             self._extra(dec, "SERVICIOS",  self.CONCEPTO_SER_RETE, also="RETENIDO"),
             self._extra(dec, "SANCION",    self.CONCEPTO_SAN),
             self._extra(dec, "INTERES",    self.CONCEPTO_INT),
-            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC_RETE)),
+            self._extra(dec, "EXCESO",     self.CONCEPTO_EXC_RETE),
             # Renglón 17.1 = valor retenido (el 17 es la base gravable, no debe cobrarse)
             self._extra(dec, "TARJETA",    self.CONCEPTO_TAR, prefijo=self.PREFIJO_RENGLON_TARJETA),
         ] if e is not None]
         df_det = pd.concat(extras, ignore_index=True) if extras else self._empty_det()
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan={self.CONCEPTO_EXC_RETE})
         return df_enc, df_det
 
     # ── RÉGIMEN SIMPLE (RST) ─────────────────────────────────────────────────

@@ -331,12 +331,14 @@ class ProcesadorEnvigado:
                         "consecutivo_cxc": cxc,
                         "codigo_concepto": "",
                         "descripcion_concepto": "RETENCION PRACTICADA EN EXCESO",
-                        "valor_unitario": -exceso, "valor_total": -exceso,
+                        "valor_unitario": exceso, "valor_total": exceso,
                         "centro_costo": "RETENCION PRACTICADA EN EXCESO", "cantidad": 1,
                     })
 
         df_det = pd.DataFrame(rows) if rows else pd.DataFrame(
             columns=["consecutivo_cxc","codigo_concepto","descripcion_concepto","centro_costo","cantidad","valor_unitario","valor_total"]
         )
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        # "" = codigo_concepto de "RETENCION PRACTICADA EN EXCESO" (sin código propio, ver
+        # arriba): se guarda y se ve positivo, pero resta del total internamente.
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan={""})
         return df_enc, df_det

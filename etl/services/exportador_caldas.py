@@ -336,7 +336,13 @@ def build_dec_rows(proceso, filtros=None):
             v = float(det.valor_total or 0)
             c = det.codigo_concepto or ""
             if c in OCC_RETEN:
-                (vlr_reten := vlr_reten + v) if v >= 0 else (vlr_exc := vlr_exc + abs(v))
+                # AUTO reusa "OCC-209" para la retención genuina (clasi I/C/S) y para la
+                # retención practicada en exceso (clasi "X") — ambas se guardan positivas
+                # (ver _det_row en caldas.py), así que se distinguen por clasi, no por signo.
+                if ret_auto == "A" and (det.centro_costo or "").strip().upper() == "X":
+                    vlr_exc += abs(v)
+                else:
+                    vlr_reten += v
             elif c in OCC_SANCIONES:
                 vlr_san += v
             elif c in OCC_INTERESES:

@@ -6,7 +6,7 @@ import pandas as pd
 from muni.models import CIIUMunicipio
 
 
-def ajustar_detalle_al_total(df_enc, df_det):
+def ajustar_detalle_al_total(df_enc, df_det, restan=frozenset(), restan_centro=frozenset()):
     """Escala los conceptos de cada consecutivo para que sumen exacto el total_a_pagar
     del encabezado (que ya trae GOBS, autoritativo) — en vez de dejar el valor bruto de
     la actividad declarada.
@@ -21,7 +21,17 @@ def ajustar_detalle_al_total(df_enc, df_det):
     de Corrección, con "24. TOTAL A PAGAR" = $0 en GOBS mismo mientras la actividad
     declarada sí traía valor), escalar no tiene sentido — se deja el concepto tal cual
     para que quede visible y pueda revisarse aparte, en vez de forzarlo a 0 o a un valor
-    negativo sin sentido."""
+    negativo sin sentido.
+
+    restan / restan_centro: códigos de concepto (o de centro_costo, cuando el mismo
+    codigo_concepto se reusa para algo que NO resta — ej. Caldas "OCC-209" por
+    clasificación I/C/S) que, aunque su valor se guarda y se ve SIEMPRE positivo (ej.
+    "retención practicada en exceso" — GOBS y el propio detalle lo muestran así),
+    internamente se RESTAN del total al verificar si la suma ya cuadra (23. TOTAL A PAGAR
+    = 18. Total retenciones - 22. Exceso). Sin esto, ese concepto quedaba sumado junto a
+    los demás y ajustar_detalle_al_total() escalaba todo proporcionalmente para forzar el
+    cuadre, achicando conceptos que ya eran correctos (caso real: Copacabana consecutivo
+    9030037713)."""
     if df_det.empty or "consecutivo_cxc" not in df_det.columns:
         return df_det
     df_det = df_det.copy()
@@ -33,15 +43,20 @@ def ajustar_detalle_al_total(df_enc, df_det):
         total = float(total)
         idx = sub.index
         valores = pd.to_numeric(df_det.loc[idx, "valor_total"], errors="coerce").fillna(0)
-        suma = float(valores.sum())
-        if suma <= 0 or round(suma - total, 2) == 0:
+        signo = pd.Series(1, index=idx)
+        if restan:
+            signo.loc[df_det.loc[idx, "codigo_concepto"].isin(restan)] = -1
+        if restan_centro:
+            signo.loc[df_det.loc[idx, "centro_costo"].isin(restan_centro)] = -1
+        suma_efectiva = float((valores * signo).sum())
+        if suma_efectiva <= 0 or round(suma_efectiva - total, 2) == 0:
             continue
-        factor = total / suma
+        factor = total / suma_efectiva
         nuevos = (valores * factor).round(0)
-        diff = round(nuevos.sum() - total)
+        diff = round((nuevos * signo).sum() - total)
         if diff:
             mayor = nuevos.idxmax()
-            nuevos.loc[mayor] -= diff
+            nuevos.loc[mayor] -= diff * signo.loc[mayor]
         df_det.loc[idx, "valor_unitario"] = nuevos
         df_det.loc[idx, "valor_total"] = nuevos
     return df_det
@@ -321,21 +336,6 @@ class ProcesadorBase:
     def _empty_det(self):
         return pd.DataFrame(columns=["consecutivo_cxc", "codigo_concepto", "centro_costo", "cantidad", "valor_unitario", "valor_total"])
 
-    def _negar(self, t):
-        """La "retención practicada en exceso" es un DESCUENTO sobre el total (GOBS: 23.
-        TOTAL A PAGAR = 18. Total retenciones - 22. Retención en exceso), no un cargo más —
-        _extra() la trae con el signo positivo que declara GOBS. Sin negarla aquí, quedaba
-        sumada junto a industrial/comercial/servicios y ajustar_detalle_al_total() la
-        escalaba proporcionalmente igual que a las demás, achicando todos los conceptos en
-        vez de restar el exceso (bug real: Copacabana consecutivo 9030037713 — conceptos muy
-        por debajo de su valor real, aunque el total sí cuadraba)."""
-        if t is None:
-            return None
-        t = t.copy()
-        t["valor_unitario"] = -t["valor_unitario"]
-        t["valor_total"] = -t["valor_total"]
-        return t
-
     def _resolve_consec_col(self, dec):
         """Devuelve el nombre real de la columna consecutivo en el DataFrame."""
         if self.CONSEC_COL in dec.columns:
@@ -426,10 +426,10 @@ class ProcesadorBase:
         extras = [e for e in [
             self._extra(dec, "SANCION", self.CONCEPTO_SAN),
             self._extra(dec, "INTERES", self.CONCEPTO_INT),
-            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC)),
+            self._extra(dec, "EXCESO", self.CONCEPTO_EXC),
         ] if e is not None]
         df_det = pd.concat([ag] + extras, ignore_index=True)
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan={self.CONCEPTO_EXC})
         return df_enc, df_det
 
     # ── RETE ─────────────────────────────────────────────────────────────────
@@ -464,12 +464,12 @@ class ProcesadorBase:
             _rete_extra("SERVICIOS",  self.CONCEPTO_SER_RETE),
             self._extra(dec, "SANCION", self.CONCEPTO_SAN),
             self._extra(dec, "INTERES", self.CONCEPTO_INT),
-            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC_RETE)),
+            self._extra(dec, "EXCESO", self.CONCEPTO_EXC_RETE),
             # Renglón 17.1 (Excel) / 171 (GOBS) = valor retenido; el 17 es la base gravable.
             _rete_extra("TARJETA",    self.CONCEPTO_TAR, prefijo=self.PREFIJO_RENGLON_TARJETA),
         ] if e is not None]
         df_det = pd.concat(extras, ignore_index=True) if extras else self._empty_det()
-        df_det = ajustar_detalle_al_total(df_enc, df_det)
+        df_det = ajustar_detalle_al_total(df_enc, df_det, restan={self.CONCEPTO_EXC_RETE})
         return df_enc, df_det
 
     # ── DECLARE Y PAGUE ───────────────────────────────────────────────────────
