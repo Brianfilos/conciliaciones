@@ -308,7 +308,7 @@ class ProcesadorEstrella(ProcesadorBase):
             self._extra(dec, "SERVICIOS",  self.CONCEPTO_SER_RETE, also="RETENIDO"),
             self._extra(dec, "SANCION",    self.CONCEPTO_SAN),
             self._extra(dec, "INTERES",    self.CONCEPTO_INT),
-            self._extra(dec, "EXCESO",     self.CONCEPTO_EXC_RETE),
+            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC_RETE)),
             # Renglón 17.1 = valor retenido (el 17 es la base gravable, no debe cobrarse)
             self._extra(dec, "TARJETA",    self.CONCEPTO_TAR, prefijo=self.PREFIJO_RENGLON_TARJETA),
         ] if e is not None]

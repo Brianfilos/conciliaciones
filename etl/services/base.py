@@ -321,6 +321,21 @@ class ProcesadorBase:
     def _empty_det(self):
         return pd.DataFrame(columns=["consecutivo_cxc", "codigo_concepto", "centro_costo", "cantidad", "valor_unitario", "valor_total"])
 
+    def _negar(self, t):
+        """La "retención practicada en exceso" es un DESCUENTO sobre el total (GOBS: 23.
+        TOTAL A PAGAR = 18. Total retenciones - 22. Retención en exceso), no un cargo más —
+        _extra() la trae con el signo positivo que declara GOBS. Sin negarla aquí, quedaba
+        sumada junto a industrial/comercial/servicios y ajustar_detalle_al_total() la
+        escalaba proporcionalmente igual que a las demás, achicando todos los conceptos en
+        vez de restar el exceso (bug real: Copacabana consecutivo 9030037713 — conceptos muy
+        por debajo de su valor real, aunque el total sí cuadraba)."""
+        if t is None:
+            return None
+        t = t.copy()
+        t["valor_unitario"] = -t["valor_unitario"]
+        t["valor_total"] = -t["valor_total"]
+        return t
+
     def _resolve_consec_col(self, dec):
         """Devuelve el nombre real de la columna consecutivo en el DataFrame."""
         if self.CONSEC_COL in dec.columns:
@@ -411,7 +426,7 @@ class ProcesadorBase:
         extras = [e for e in [
             self._extra(dec, "SANCION", self.CONCEPTO_SAN),
             self._extra(dec, "INTERES", self.CONCEPTO_INT),
-            self._extra(dec, "EXCESO",  self.CONCEPTO_EXC),
+            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC)),
         ] if e is not None]
         df_det = pd.concat([ag] + extras, ignore_index=True)
         df_det = ajustar_detalle_al_total(df_enc, df_det)
@@ -449,7 +464,7 @@ class ProcesadorBase:
             _rete_extra("SERVICIOS",  self.CONCEPTO_SER_RETE),
             self._extra(dec, "SANCION", self.CONCEPTO_SAN),
             self._extra(dec, "INTERES", self.CONCEPTO_INT),
-            self._extra(dec, "EXCESO",  self.CONCEPTO_EXC_RETE),
+            self._negar(self._extra(dec, "EXCESO", self.CONCEPTO_EXC_RETE)),
             # Renglón 17.1 (Excel) / 171 (GOBS) = valor retenido; el 17 es la base gravable.
             _rete_extra("TARJETA",    self.CONCEPTO_TAR, prefijo=self.PREFIJO_RENGLON_TARJETA),
         ] if e is not None]

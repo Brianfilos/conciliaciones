@@ -1673,6 +1673,73 @@ class ExtraColumnaMasPobladaTests(TestCase):
         self.assertEqual(fila.iloc[0]["valor_unitario"], 523738)
 
 
+class ConceptoExcesoEsNegativoTests(TestCase):
+    """La "retención practicada en exceso" (GOBS: renglón 22) es un DESCUENTO sobre el
+    total (23. TOTAL A PAGAR = 18. Total retenciones - 22. Exceso), no un concepto más a
+    sumar. _extra() la traía con el signo positivo que declara GOBS, así que quedaba sumada
+    junto a Comercial/Servicios y ajustar_detalle_al_total() la escalaba proporcionalmente
+    igual que a las demás — el total sí cuadraba, pero los conceptos individuales quedaban
+    muy por debajo de su valor real.
+
+    Caso real: Copacabana, consecutivo 9030037713 — Comercial retenido $24.000, Servicios
+    retenido $2.297.653, Exceso $753.548, TOTAL A PAGAR (GOBS) $1.568.105
+    (= 24.000 + 2.297.653 - 753.548)."""
+
+    def setUp(self):
+        self.mun = Municipio.objects.create(codigo="COPAEXC", nombre="Copacabana Exceso Test")
+
+    def _dec(self, **extra):
+        fila = {
+            "Consecutivo 1": 9030037713, "Estado Pago": "Pendiente de pago",
+            "1.1 Año": 2026, "1.1 Periodo declarado": "Bimestre 3",
+            "15.1. Actividad Comercial - Valor Retenido ($ COP)": 24000,
+            "16.1 Actividad Servicios - Valor Retenido ($ COP)": 2297653,
+            "22. Retencion practicada en exceso ($ COP)": 753548,
+            "23. TOTAL A PAGAR : ": 1568105,
+        }
+        fila.update(extra)
+        import pandas as pd
+        return pd.DataFrame([fila])
+
+    def test_el_concepto_exceso_queda_negativo(self):
+        from etl.services.copacabana import ProcesadorCopacabana
+        proc = ProcesadorCopacabana("CXC_RETE", {"declaraciones": self._dec()}, self.mun)
+        _, df_det = proc._rete()
+        exceso = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_EXC_RETE]
+        self.assertEqual(len(exceso), 1)
+        self.assertEqual(exceso.iloc[0]["valor_total"], -753548)
+
+    def test_los_conceptos_no_se_escalan_si_ya_cuadran_restando_el_exceso(self):
+        """Con el exceso ya negativo, Comercial + Servicios + Exceso ya suman exacto el
+        total_a_pagar — ajustar_detalle_al_total() no debe tocarlos (antes del fix, los
+        achicaba a casi la mitad para forzar el cuadre con el exceso mal sumado)."""
+        from etl.services.copacabana import ProcesadorCopacabana
+        proc = ProcesadorCopacabana("CXC_RETE", {"declaraciones": self._dec()}, self.mun)
+        _, df_det = proc._rete()
+        comercial = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_COM_RETE].iloc[0]["valor_total"]
+        servicios = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_SER_RETE].iloc[0]["valor_total"]
+        self.assertEqual(comercial, 24000)
+        self.assertEqual(servicios, 2297653)
+        self.assertEqual(round(comercial + servicios - 753548), 1568105)
+
+    def test_estrella_tambien_queda_con_el_exceso_negativo(self):
+        """Mismo bug, misma solución: Estrella sobrescribe _rete() con su propia búsqueda
+        de columnas, pero comparte el defecto de no negar el exceso."""
+        from etl.services.estrella import ProcesadorEstrella
+        mun = Municipio.objects.create(codigo="ESTREXC", nombre="Estrella Exceso Test")
+        dec = self._dec(**{
+            "15.1. Actividad Comercial - Valor Retenido ($ COP)": None,
+            "16.1 Actividad Servicios - Valor Retenido ($ COP)": None,
+            "Base Gravable Comercial": 0, "Valor Retenido Comercial": 24000,
+            "Base Gravable Servicios": 0, "Valor Retenido Servicios": 2297653,
+        })
+        proc = ProcesadorEstrella("CXC_RETE", {"declaraciones": dec}, mun)
+        _, df_det = proc._rete()
+        exceso = df_det[df_det["codigo_concepto"] == proc.CONCEPTO_EXC_RETE]
+        self.assertEqual(len(exceso), 1)
+        self.assertEqual(exceso.iloc[0]["valor_total"], -753548)
+
+
 class AjustarDetalleAlTotalTests(TestCase):
     """ajustar_detalle_al_total() — el concepto de Autorretención/Retención ICA se
     calculaba con el valor bruto de la actividad declarada, sin tener en cuenta que
