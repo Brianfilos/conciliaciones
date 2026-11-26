@@ -121,6 +121,11 @@
 
   /* ── Tooltip: una sola, valores primero ─────────────────────── */
   const tip = $('rp-tip');
+  // La saca de #rp: ese contenedor tiene una animación de entrada (gFadeUp, en gobs.css) con
+  // fill-mode "both", así que su transform queda "activo" para siempre aunque termine en
+  // transform:none — eso convierte a #rp en el contenedor de referencia de este tooltip
+  // position:fixed (en vez de la ventana), y el tooltip aparece lejos del cursor real.
+  document.body.appendChild(tip);
   function mostrarTip(x, y, titulo, filas) {
     clear(tip);
     tip.append(el('div', { class: 'rp-tip-t', text: titulo }));
