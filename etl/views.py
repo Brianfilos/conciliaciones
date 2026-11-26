@@ -622,6 +622,10 @@ class ExportarView(View):
         env_fecha_pago_hasta = _parse_fecha(request.GET.get("env_fecha_pago_hasta", ""))
         env_fecha_pres_desde = _parse_fecha(request.GET.get("env_fecha_pres_desde", ""))
         env_fecha_pres_hasta = _parse_fecha(request.GET.get("env_fecha_pres_hasta", ""))
+        # Lista exacta de consecutivos (desde la barra de búsqueda/carga de .txt de Inicio):
+        # a diferencia de q_consec (icontains, un solo valor), este filtra por coincidencia
+        # exacta contra una lista completa, vía consecutivo_cxc__in.
+        consecutivos_exactos = [c.strip() for c in request.GET.get("consecutivos", "").split(",") if c.strip()] or None
 
         nombre_base = f"{proceso.municipio.codigo}_{proceso.codigo}"
 
@@ -636,6 +640,7 @@ class ExportarView(View):
                 "caldas_periodo": caldas_periodo_filtro,
                 "caldas_ano": caldas_ano_filtro,
                 "caldas_clasi": caldas_clasi_filtro,
+                "consecutivos": consecutivos_exactos,
             }
             if tab == "encabezado":
                 headers, data = build_dec_rows(proceso, filtros)
@@ -694,6 +699,7 @@ class ExportarView(View):
                 "q": q, "q_consec": q_consec, "q_num": q_num, "q_nombre": q_nombre,
                 "fecha_desde": fecha_desde, "fecha_hasta": fecha_hasta,
                 "estado_pago": estado_pago_filtro,
+                "consecutivos": consecutivos_exactos,
             })
             if fmt == "csv":
                 response = HttpResponse(content_type="text/csv; charset=utf-8")
@@ -722,6 +728,8 @@ class ExportarView(View):
         # ── Envigado: TXT intercalado (encabezado + detalles por consecutivo) ──
         if proceso.municipio.codigo == "ENVIGADO" and fmt == "txt":
             qs_enc = EncabezadoCXC.objects.filter(proceso=proceso).order_by("consecutivo_cxc")
+            if consecutivos_exactos:
+                qs_enc = qs_enc.filter(consecutivo_cxc__in=consecutivos_exactos)
             if q:
                 qs_enc = (qs_enc.filter(consecutivo_cxc__icontains=q) |
                           qs_enc.filter(numero_documento__icontains=q) |
@@ -858,6 +866,8 @@ class ExportarView(View):
             }
             # Aplicar filtros al encabezado
             qs_enc = EncabezadoCXC.objects.filter(proceso=proceso).order_by("consecutivo_cxc")
+            if consecutivos_exactos:
+                qs_enc = qs_enc.filter(consecutivo_cxc__in=consecutivos_exactos)
             if q:
                 qs_enc = (qs_enc.filter(consecutivo_cxc__icontains=q) |
                           qs_enc.filter(numero_documento__icontains=q) |
@@ -1013,6 +1023,8 @@ class ExportarView(View):
         # ── helpers para construir los dos datasets ──────────────────────────
         def _enc_qs():
             qs = EncabezadoCXC.objects.filter(proceso=proceso)
+            if consecutivos_exactos:
+                qs = qs.filter(consecutivo_cxc__in=consecutivos_exactos)
             if q:
                 qs = (qs.filter(consecutivo_cxc__icontains=q) | qs.filter(numero_documento__icontains=q) |
                       qs.filter(primer_apellido__icontains=q) | qs.filter(razon_social__icontains=q) |
@@ -1077,6 +1089,8 @@ class ExportarView(View):
 
         def _det_qs():
             qs = DetalleCXC.objects.filter(encabezado__proceso=proceso).select_related("encabezado")
+            if consecutivos_exactos:
+                qs = qs.filter(encabezado__consecutivo_cxc__in=consecutivos_exactos)
             # Aplicar todos los filtros de encabezado (filtro inteligente cruzado)
             if q:
                 qs = (qs.filter(codigo_concepto__icontains=q) |
@@ -1205,3 +1219,116 @@ class ExportarView(View):
             lines = [_linea_txt(headers)] + [_linea_txt(row) for row in data]
             response.write("\n".join(lines))
             return response
+
+
+class _RequestConFiltros:
+    """Simula lo mínimo que ExportarView._generar()/.get() necesitan (request.GET y
+    request.user) para reutilizarlos programáticamente con un filtro de consecutivos
+    exactos, sin pasar por una URL real — ver ExportarSeleccionView."""
+    def __init__(self, user, get_params):
+        self.user = user
+        self.GET = get_params
+
+
+@method_decorator(login_required, name="dispatch")
+class BuscarCuentaView(View):
+    """Autocompletado de la barra de búsqueda de Inicio: un consecutivo (coincidencia
+    parcial) puede existir en varios procesos del municipio a la vez (consecutivo_cxc es
+    único por proceso, no global) — se devuelven todas las coincidencias, cada una con su
+    proceso."""
+    def get(self, request):
+        municipio = request.user.municipio
+        q = request.GET.get("q", "").strip()
+        if not municipio or len(q) < 2:
+            return JsonResponse({"resultados": []})
+        qs = (EncabezadoCXC.objects.filter(proceso__municipio=municipio, proceso__activo=True,
+                                            consecutivo_cxc__icontains=q)
+              .select_related("proceso").order_by("proceso__orden", "-consecutivo_cxc")[:30])
+        resultados = [{
+            "id": e.id, "proceso_id": e.proceso_id, "proceso": e.proceso.nombre,
+            "consecutivo": e.consecutivo_cxc,
+            "nombre": e.razon_social or f"{e.primer_nombre or ''} {e.primer_apellido or ''}".strip(),
+            "documento": e.numero_documento or "",
+            "estado_pago": e.estado_pago or "",
+            "total": float(e.total_a_pagar) if e.total_a_pagar is not None else 0,
+        } for e in qs]
+        return JsonResponse({"resultados": resultados})
+
+
+@method_decorator(login_required, name="dispatch")
+class ExportarSeleccionView(View):
+    """Descarga, en el formato oficial de cada proceso (el mismo que ya usa su botón
+    "Exportar"), las cuentas elegidas en la barra de búsqueda de Inicio — por selección
+    (ids) o por un .txt con un consecutivo por línea. Si la selección cae en más de un
+    proceso, se empaquetan los archivos en un .zip (cada proceso conserva su propio
+    formato: SAIMYR de Caldas, PEV de Sabaneta, el de Envigado, o el genérico)."""
+    MAX_CONSECUTIVOS = 2000
+    MAX_ARCHIVO_BYTES = 2 * 1024 * 1024
+
+    def post(self, request):
+        municipio = request.user.municipio
+        if not municipio:
+            return JsonResponse({"error": "Tu usuario no tiene un municipio asignado."}, status=400)
+
+        archivo = request.FILES.get("archivo")
+        ids = request.POST.getlist("ids")
+
+        if archivo:
+            if archivo.size > self.MAX_ARCHIVO_BYTES:
+                return JsonResponse({"error": "El archivo no puede pesar más de 2 MB."}, status=400)
+            try:
+                texto = archivo.read().decode("utf-8", errors="ignore")
+            except Exception:
+                return JsonResponse({"error": "No se pudo leer el archivo. Debe ser texto plano (.txt)."}, status=400)
+            consecutivos = list(dict.fromkeys(l.strip() for l in texto.splitlines() if l.strip()))
+            if not consecutivos:
+                return JsonResponse({"error": "El archivo no tiene ningún consecutivo."}, status=400)
+            consecutivos = consecutivos[:self.MAX_CONSECUTIVOS]
+            filas = (EncabezadoCXC.objects.filter(proceso__municipio=municipio,
+                                                   consecutivo_cxc__in=consecutivos)
+                     .values_list("proceso_id", "consecutivo_cxc").distinct())
+        elif ids:
+            filas = (EncabezadoCXC.objects.filter(id__in=ids[:self.MAX_CONSECUTIVOS], proceso__municipio=municipio)
+                     .values_list("proceso_id", "consecutivo_cxc").distinct())
+        else:
+            return JsonResponse({"error": "No se eligió ninguna cuenta ni archivo."}, status=400)
+
+        por_proceso = {}
+        for proceso_id, consec in filas:
+            por_proceso.setdefault(proceso_id, []).append(consec)
+        if not por_proceso:
+            return JsonResponse({"error": "No se encontró ninguna cuenta con esos consecutivos."}, status=404)
+
+        exportar = ExportarView()
+        respuestas = []
+        for proceso_id, consecs in por_proceso.items():
+            freq = _RequestConFiltros(request.user, {"format": "excel", "consecutivos": ",".join(consecs)})
+            resp = exportar.get(freq, proceso_id)
+            if getattr(resp, "status_code", None) == 200:
+                respuestas.append(resp)
+
+        if not respuestas:
+            return JsonResponse({"error": "No se pudo generar la exportación."}, status=500)
+        if len(respuestas) == 1:
+            return respuestas[0]
+
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            usados = set()
+            for resp in respuestas:
+                m = re.search(r'filename="([^"]+)"', resp.get("Content-Disposition", ""))
+                nombre = m.group(1) if m else "export.xlsx"
+                base, _, ext = nombre.rpartition(".")
+                base, ext = (base, ext) if base else (nombre, "xlsx")
+                final, i = nombre, 2
+                while final in usados:
+                    final = f"{base}_{i}.{ext}"
+                    i += 1
+                usados.add(final)
+                zf.writestr(final, resp.content)
+        buf.seek(0)
+        resp_zip = HttpResponse(buf.read(), content_type="application/zip")
+        fecha = timezone.localdate().strftime("%d-%m-%Y")
+        resp_zip["Content-Disposition"] = f'attachment; filename="{municipio.codigo}_seleccion_{fecha}.zip"'
+        return resp_zip

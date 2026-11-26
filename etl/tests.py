@@ -1873,6 +1873,89 @@ class AjustarDetalleAlTotalTests(TestCase):
         self.assertEqual(ajustado[ajustado["centro_costo"] == "X"].iloc[0]["valor_total"], 753548.0)
 
 
+class BuscarCuentaYExportarSeleccionTests(TestCase):
+    """Barra de búsqueda de Inicio: buscar un consecutivo (parcial) cruzando TODOS los
+    procesos del municipio, elegir varios resultados (o subir un .txt con una lista) y
+    descargarlos en el formato oficial de cada proceso (un .zip si la selección cae en
+    más de un proceso)."""
+
+    def setUp(self):
+        self.mun = Municipio.objects.create(codigo="BUSQCTA", nombre="Municipio Búsqueda Cuenta")
+        self.otro_mun = Municipio.objects.create(codigo="BUSQOTRO", nombre="Otro Municipio")
+        self.p1 = Proceso.objects.create(municipio=self.mun, codigo="CXC_AUTO", nombre="Autorretención")
+        self.p2 = Proceso.objects.create(municipio=self.mun, codigo="CXC_RETE", nombre="Retención ICA")
+        self.user = User.objects.create_user("buscop", "buscop@example.com", "Buscar#2026",
+                                              municipio=self.mun, rol="OPERADOR")
+        ej1 = Ejecucion.objects.create(proceso=self.p1, usuario=self.user)
+        ej2 = Ejecucion.objects.create(proceso=self.p2, usuario=self.user)
+        self.e1 = _crear_encabezado(self.p1, ej1, "77001", "PENDIENTE DE PAGO", 1000, "Ana SAS")
+        self.e2 = _crear_encabezado(self.p2, ej2, "77002", "✓ PAGO REALIZADO", 2000, "Beto SAS")
+        self.client.force_login(self.user)
+
+    def test_busca_por_consecutivo_parcial_cruzando_procesos(self):
+        r = self.client.get(reverse("buscar_cuenta"), {"q": "7700"})
+        self.assertEqual(r.status_code, 200)
+        resultados = r.json()["resultados"]
+        self.assertEqual(len(resultados), 2)
+        procesos = {x["proceso_id"] for x in resultados}
+        self.assertEqual(procesos, {self.p1.id, self.p2.id})
+
+    def test_busqueda_corta_no_trae_nada(self):
+        r = self.client.get(reverse("buscar_cuenta"), {"q": "7"})
+        self.assertEqual(r.json()["resultados"], [])
+
+    def test_descarga_seleccion_de_un_solo_proceso_devuelve_el_archivo_directo(self):
+        r = self.client.post(reverse("exportar_seleccion"), {"ids": [self.e1.id]})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("spreadsheetml", r["Content-Type"])
+        self.assertTrue(r.content.startswith(b"PK"))
+
+    def test_descarga_seleccion_de_dos_procesos_devuelve_un_zip_con_ambos(self):
+        import zipfile, io as _io
+        r = self.client.post(reverse("exportar_seleccion"), {"ids": [self.e1.id, self.e2.id]})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "application/zip")
+        zf = zipfile.ZipFile(_io.BytesIO(r.content))
+        self.assertEqual(len(zf.namelist()), 2)
+
+    def test_carga_de_txt_encuentra_las_cuentas_de_ambos_procesos(self):
+        import zipfile, io as _io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        archivo = SimpleUploadedFile("cuentas.txt", b"77001\n77002\n", content_type="text/plain")
+        r = self.client.post(reverse("exportar_seleccion"), {"archivo": archivo})
+        self.assertEqual(r.status_code, 200)
+        zf = zipfile.ZipFile(_io.BytesIO(r.content))
+        self.assertEqual(len(zf.namelist()), 2)
+
+    def test_sin_ids_ni_archivo_da_error_400(self):
+        r = self.client.post(reverse("exportar_seleccion"), {})
+        self.assertEqual(r.status_code, 400)
+
+    def test_no_trae_cuentas_de_otro_municipio(self):
+        """Un id que no pertenece al municipio del usuario no debe poder descargarse
+        (ver EncabezadoCXC.objects.filter(..., proceso__municipio=municipio))."""
+        p_ajeno = Proceso.objects.create(municipio=self.otro_mun, codigo="CXC_AUTO", nombre="Autorretención")
+        ej_ajeno = Ejecucion.objects.create(proceso=p_ajeno, usuario=self.user)
+        ajeno = _crear_encabezado(p_ajeno, ej_ajeno, "99999", "PENDIENTE DE PAGO", 500, "Ajeno SAS")
+        r = self.client.post(reverse("exportar_seleccion"), {"ids": [ajeno.id]})
+        self.assertEqual(r.status_code, 404)
+
+    def test_filtro_consecutivos_tambien_funciona_en_el_exportador_de_caldas(self):
+        """El filtro exacto por lista de consecutivos (no solo q_consec, que es parcial)
+        debe funcionar también en los exportadores específicos de municipio, no solo en
+        la rama genérica (ver build_rows/build_dec_rows en exportador_caldas.py)."""
+        from etl.services.exportador_caldas import build_rows
+        mun_caldas = Municipio.objects.create(codigo="BUSQCALDAS", nombre="Caldas Búsqueda Test")
+        p = Proceso.objects.create(municipio=mun_caldas, codigo="CXC_AUTO", nombre="Autorretención")
+        ej = Ejecucion.objects.create(proceso=p, usuario=self.user)
+        _crear_encabezado(p, ej, "501", "PENDIENTE DE PAGO", 1000, "Uno SAS")
+        _crear_encabezado(p, ej, "502", "PENDIENTE DE PAGO", 2000, "Dos SAS")
+        _crear_encabezado(p, ej, "503", "PENDIENTE DE PAGO", 3000, "Tres SAS")
+        _, filas = build_rows(p, {"consecutivos": ["501", "503"]})
+        consecs = {f[0] for f in filas}
+        self.assertEqual(consecs, {"501", "503"})
+
+
 class ExportCompletoServiceTests(TestCase):
     def setUp(self):
         from datetime import date

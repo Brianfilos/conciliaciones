@@ -108,6 +108,63 @@
     pointer-events: none;
   }
 
+  /* ── Buscar cuenta (cruza todos los procesos del municipio) ──── */
+  .busqueda-cuenta {
+    background: var(--surface-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-xs, 0 1px 2px rgba(0,0,0,.04));
+    margin-bottom: 1.75rem;
+    animation: slide-up var(--t-slow) 0.05s var(--ease-out) both;
+    position: relative;
+  }
+  .busqueda-cuenta-bar {
+    display: flex; align-items: center; gap: .6rem;
+    padding: .6rem .9rem;
+  }
+  .busqueda-cuenta-bar > i.bi-search { color: var(--text-muted); }
+  .busqueda-cuenta-bar input[type="text"] {
+    flex: 1; border: 0; outline: 0; background: transparent;
+    font-size: .92rem; color: var(--text-primary); min-width: 0; padding: .3rem 0;
+  }
+  .bc-btn-txt {
+    flex-shrink: 0; display: inline-flex; align-items: center; gap: .35rem;
+    border: 1px solid var(--border-default); background: var(--surface);
+    color: var(--text-secondary); font-size: .76rem; font-weight: 600;
+    border-radius: var(--r-xs); padding: .35rem .7rem; cursor: pointer;
+    transition: background var(--t-fast), color var(--t-fast);
+    white-space: nowrap;
+  }
+  .bc-btn-txt:hover { background: var(--color-primario); color: #fff; border-color: var(--color-primario); }
+  .bc-resultados[hidden] { display: none; }
+  .bc-resultados { border-top: 1px solid var(--border-subtle); }
+  .bc-resultados-head {
+    display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    padding: .55rem .9rem; font-size: .78rem; color: var(--text-secondary);
+  }
+  .bc-check-all { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; user-select: none; }
+  .bc-acciones { display: flex; align-items: center; gap: .75rem; }
+  .bc-contador { font-size: .76rem; color: var(--text-muted); }
+  .bc-acciones .btn-ejecutar { flex: none; padding: .4rem .85rem; }
+  .bc-acciones .btn-ejecutar:disabled { opacity: .45; cursor: not-allowed; }
+  .bc-lista { max-height: 320px; overflow: auto; }
+  .bc-fila {
+    display: grid; grid-template-columns: auto 1fr auto auto auto; align-items: center;
+    gap: .75rem; padding: .5rem .9rem; font-size: .83rem; border-top: 1px solid var(--border-subtle);
+  }
+  .bc-fila:first-child { border-top: 0; }
+  .bc-fila:hover { background: var(--surface); }
+  .bc-fila .bc-proceso {
+    font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--color-primario); background: var(--surface); border: 1px solid var(--border-subtle);
+    border-radius: 99px; padding: .15rem .55rem; white-space: nowrap;
+  }
+  .bc-fila .bc-nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+  .bc-fila .bc-nombre small { display: block; color: var(--text-muted); font-size: .74rem; }
+  .bc-fila .bc-valor { font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+  .bc-vacio, .bc-cargando { padding: 1.1rem .9rem; font-size: .83rem; color: var(--text-muted); text-align: center; }
+  .bc-error { padding: .6rem .9rem; font-size: .8rem; color: #b91c1c; background: #fef2f2; }
+
   /* ── Section header ──────────────────────────────────────────── */
   .section-header {
     display: flex;
@@ -314,6 +371,33 @@
     {% endif %}
   </div>
 
+  <!-- ── Buscar cuenta: cruza todos los procesos del municipio ──── -->
+  {% if procesos %}
+  <div class="busqueda-cuenta" id="busqueda-cuenta"
+       data-url-buscar="{% url 'buscar_cuenta' %}" data-url-export="{% url 'exportar_seleccion' %}">
+    <div class="busqueda-cuenta-bar">
+      <i class="bi bi-search"></i>
+      <input type="text" id="bc-q" placeholder="Buscar cuenta por consecutivo, en cualquier proceso…" autocomplete="off">
+      <button type="button" class="bc-btn-txt" id="bc-abrir-txt">
+        <i class="bi bi-filetype-txt"></i> Cargar lista (.txt)
+      </button>
+      <input type="file" id="bc-archivo" accept=".txt,text/plain" hidden>
+    </div>
+    <div class="bc-resultados" id="bc-resultados" hidden>
+      <div class="bc-resultados-head">
+        <label class="bc-check-all"><input type="checkbox" id="bc-check-all"> Seleccionar todo</label>
+        <div class="bc-acciones">
+          <span class="bc-contador" id="bc-contador"></span>
+          <button type="button" class="btn-ejecutar" id="bc-descargar" disabled>
+            <i class="bi bi-download" style="font-size:.75rem;"></i> Descargar seleccionados
+          </button>
+        </div>
+      </div>
+      <div class="bc-lista" id="bc-lista"></div>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- ── Processes ─────────────────────────────────────────────── -->
   {% if procesos %}
   <div class="section-header">
@@ -382,4 +466,8 @@
   {% endif %}
 
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/buscar_cuenta.js' %}"></script>
 {% endblock %}

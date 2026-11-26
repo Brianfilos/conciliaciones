@@ -139,6 +139,8 @@ def build_dec_rows(proceso, filtros=None):
     filtros = filtros or {}
     qs = EncabezadoCXC.objects.filter(proceso=proceso).prefetch_related("detalles")
 
+    if filtros.get("consecutivos"):
+        qs = qs.filter(consecutivo_cxc__in=filtros["consecutivos"])
     q = filtros.get("q", "")
     if q:
         qs = (qs.filter(consecutivo_cxc__icontains=q) |
@@ -402,6 +404,8 @@ def build_rows(proceso, filtros=None):
     filtros = filtros or {}
     qs = EncabezadoCXC.objects.filter(proceso=proceso).prefetch_related("detalles")
 
+    if filtros.get("consecutivos"):
+        qs = qs.filter(consecutivo_cxc__in=filtros["consecutivos"])
     q = filtros.get("q", "")
     if q:
         qs = (qs.filter(consecutivo_cxc__icontains=q) |
