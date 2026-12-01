@@ -1,5 +1,5 @@
 /* Ecosistema GOBS: menú para saltar entre las aplicaciones.
-   Mismo archivo en las cuatro apps (Cierre fiscal, Conciliaciones, Cancelaciones RIT y Convertidor).
+   Mismo archivo en todas las apps.
    Uso: <div data-gobs-apps="conciliaciones"></div> donde va el botón, y este script con defer.
    El valor del atributo marca la app actual. Para cambiar una dirección, editar APPS aquí y copiar
    el archivo a las demás apps. Sin dependencias; respeta "reducir movimiento". */
@@ -17,10 +17,10 @@
       desc: 'Revisión de solicitudes, RUES, matriz y resoluciones.',
       url: 'https://cierres.filosdev.com/', color: '#000000',
       ico: '<path d="M4 3h9l3 3v11H4zM7 10l2 2 4-4M7 15h6"/>' },
-    { id: 'convertidor', nombre: 'Convertidor', tag: 'Herramientas',
-      desc: 'Columnas de Excel a número entero, sin notación científica.',
-      url: 'https://convertidor.filosdev.com/', color: '#88B0FF',
-      ico: '<path d="M3 6h11M11 3l3 3-3 3M17 14H6M9 11l-3 3 3 3"/>' },
+    { id: 'documentos', nombre: 'PDF, Excel y ZIP', tag: 'Herramientas',
+      desc: 'Comprimir, unir, convertir, firmar y columnas de Excel a número.',
+      url: 'https://herramientas.filosdev.com/pdf/', color: '#508DFB',
+      ico: '<path d="M4 3h9l3 3v11H4zM10 7v6M7 10l3 3 3-3"/>' },
     { id: 'fiscalizacion', nombre: 'Auditor con IA', tag: 'Fiscalización · Copacabana',
       desc: 'Omisos, sancionables e inexactos en tiempo real, con un agente de IA.',
       url: 'https://fiscalizacion.filosdev.com/', color: '#6CD3A5',
