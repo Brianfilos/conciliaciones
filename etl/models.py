@@ -132,6 +132,27 @@ class EnvioExportacion(models.Model):
         return f"{self.fecha:%d/%m/%Y %H:%M} · {self.usuario} → {self.destinatarios}"
 
 
+class EnvioMunicipio(models.Model):
+    """Un consecutivo pagado que ya se le entregó al municipio (hoy solo Caldas: los archivos
+    SAIMYR). Se guarda por (proceso, consecutivo) y no contra el EncabezadoCXC para que
+    sobreviva a «Limpiar proceso» y a las recargas de GOBS. Solo cuenta el primer envío."""
+    ORIGEN_CHOICES = [("ARCHIVO", "Carpeta ENVIADOS (carga inicial)"), ("EXPORT", "Exportación desde la app")]
+    proceso = models.ForeignKey(Proceso, on_delete=models.CASCADE, related_name="envios_municipio")
+    consecutivo_cxc = models.CharField(max_length=20)
+    fecha = models.DateTimeField()
+    origen = models.CharField(max_length=10, choices=ORIGEN_CHOICES, default="EXPORT")
+    archivo = models.CharField(max_length=200, blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="+")
+
+    class Meta:
+        unique_together = [["proceso", "consecutivo_cxc"]]
+        ordering = ["-fecha"]
+
+    def __str__(self):
+        return f"{self.proceso} · {self.consecutivo_cxc} · {self.fecha:%d/%m/%Y}"
+
+
 MENSAJE_CORREO_DEFECTO = ("Se envía {adjuntos} en el sistema de información InOva del municipio de {municipio}, "
                           "con corte al {fecha} a las {hora}.")
 DESPEDIDA_CORREO_DEFECTO = "Quedamos atentos a cualquier inquietud. Puedes responder este mensaje."

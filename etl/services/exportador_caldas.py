@@ -170,6 +170,9 @@ def build_dec_rows(proceso, filtros=None):
         qs = qs.filter(datos_extra__periodo=filtros["caldas_periodo"])
     if filtros.get("caldas_ano"):
         qs = qs.filter(datos_extra__ano=filtros["caldas_ano"])
+    if filtros.get("enviado"):
+        from etl.services import envio_municipio
+        qs = envio_municipio.filtrar(qs, filtros["enviado"])
 
     cod = proceso.codigo.upper()
     es_ica = "DECLARE" in cod
@@ -435,6 +438,9 @@ def build_rows(proceso, filtros=None):
         qs = qs.filter(datos_extra__periodo=filtros["caldas_periodo"])
     if filtros.get("caldas_ano"):
         qs = qs.filter(datos_extra__ano=filtros["caldas_ano"])
+    if filtros.get("enviado"):
+        from etl.services import envio_municipio
+        qs = envio_municipio.filtrar(qs, filtros["enviado"])
     caldas_clasi = filtros.get("caldas_clasi", "")
     if caldas_clasi:
         qs = qs.filter(detalles__centro_costo__icontains=caldas_clasi).distinct()

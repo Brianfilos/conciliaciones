@@ -12,10 +12,11 @@ from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
 from django.utils import timezone
 from accounts import permisos
-from .models import Proceso, Ejecucion, InsumoEjecucion, EncabezadoCXC, DetalleCXC
+from .models import Proceso, Ejecucion, InsumoEjecucion, EncabezadoCXC, DetalleCXC, EnvioMunicipio
 from .forms import EjecutarProcesoForm
 from .services.motor import MotorETL
 from .services.reporteria import q_estado_pago
+from .services import envio_municipio
 
 
 def _parse_fecha(valor):
@@ -194,6 +195,9 @@ class DashboardView(View):
         caldas_periodo_filtro      = request.GET.get("caldas_periodo", "").strip()
         caldas_ano_filtro          = request.GET.get("caldas_ano", "").strip()
         caldas_clasi_filtro        = request.GET.get("caldas_clasi", "").strip()
+        enviado_filtro             = request.GET.get("enviado", "").strip().upper()
+        if enviado_filtro not in ("SI", "NO"):
+            enviado_filtro = ""
         # Envigado extra filters (rango desde/hasta)
         env_fecha_pago_desde = _parse_fecha(request.GET.get("env_fecha_pago_desde", ""))
         env_fecha_pago_hasta = _parse_fecha(request.GET.get("env_fecha_pago_hasta", ""))
@@ -257,6 +261,8 @@ class DashboardView(View):
                 qs = qs.filter(encabezado__datos_extra__ano=caldas_ano_filtro)
             if caldas_clasi_filtro:
                 qs = qs.filter(centro_costo=caldas_clasi_filtro)
+            if enviado_filtro:
+                qs = envio_municipio.filtrar(qs, enviado_filtro, prefijo="encabezado__")
             if q_valor_unit:
                 from django.db.models.functions import Cast as _Cast
                 from django.db.models import CharField as _CF
@@ -330,6 +336,8 @@ class DashboardView(View):
                 qs = qs.filter(datos_extra__periodo=caldas_periodo_filtro)
             if caldas_ano_filtro:
                 qs = qs.filter(datos_extra__ano=caldas_ano_filtro)
+            if enviado_filtro:
+                qs = envio_municipio.filtrar(qs, enviado_filtro)
             # Envigado: filtros por rango en fecha_pago y fecha_pres (strings "dd-mm-yyyy" en datos_extra)
             for campo, desde, hasta in [
                 ("fecha_pago", env_fecha_pago_desde, env_fecha_pago_hasta),
@@ -414,7 +422,7 @@ class DashboardView(View):
                                             tipo_doc_filtro, estado_pago_filtro,
                                             fecha_desde, fecha_hasta, estado_filtro,
                                             caldas_tipo_persona_filtro, caldas_periodo_filtro,
-                                            caldas_ano_filtro, caldas_clasi_filtro,
+                                            caldas_ano_filtro, caldas_clasi_filtro, enviado_filtro,
                                             env_fecha_pago_desde, env_fecha_pago_hasta,
                                             env_fecha_pres_desde, env_fecha_pres_hasta,
                                             sab_fvisita_desde, sab_fvisita_hasta,
@@ -426,6 +434,15 @@ class DashboardView(View):
         except (ValueError, TypeError):
             page_num = 1
         page_obj = paginator.get_page(max(1, min(page_num, paginator.num_pages)))
+
+        # Caldas: «Enviado al municipio» de las filas de la página → {consecutivo: EnvioMunicipio}
+        envios_mun = {}
+        if envio_municipio.aplica(proceso):
+            consecs = {(o.consecutivo_cxc if tab == "encabezado" else o.encabezado.consecutivo_cxc)
+                       for o in page_obj.object_list}
+            envios_mun = {e.consecutivo_cxc: e for e in
+                          EnvioMunicipio.objects.filter(proceso=proceso, consecutivo_cxc__in=consecs)
+                          .select_related("usuario")}
 
         # Para Caldas Pagos: resolver descripción SAIMYR de cada concepto
         caldas_ica_totals = {}
@@ -517,6 +534,7 @@ class DashboardView(View):
                     ("fecha_hasta", fecha_hasta.isoformat() if fecha_hasta else ""),
                     ("caldas_tipo_persona", caldas_tipo_persona_filtro), ("caldas_periodo", caldas_periodo_filtro),
                     ("caldas_ano", caldas_ano_filtro), ("caldas_clasi", caldas_clasi_filtro),
+                    ("enviado", enviado_filtro),
                     ("env_fecha_pago_desde", env_fecha_pago_desde.isoformat() if env_fecha_pago_desde else ""),
                     ("env_fecha_pago_hasta", env_fecha_pago_hasta.isoformat() if env_fecha_pago_hasta else ""),
                     ("env_fecha_pres_desde", env_fecha_pres_desde.isoformat() if env_fecha_pres_desde else ""),
@@ -538,6 +556,7 @@ class DashboardView(View):
                     ("fecha_hasta", fecha_hasta.isoformat() if fecha_hasta else ""),
                     ("caldas_tipo_persona", caldas_tipo_persona_filtro), ("caldas_periodo", caldas_periodo_filtro),
                     ("caldas_ano", caldas_ano_filtro), ("caldas_clasi", caldas_clasi_filtro),
+                    ("enviado", enviado_filtro),
                     ("env_fecha_pago_desde", env_fecha_pago_desde.isoformat() if env_fecha_pago_desde else ""),
                     ("env_fecha_pago_hasta", env_fecha_pago_hasta.isoformat() if env_fecha_pago_hasta else ""),
                     ("env_fecha_pres_desde", env_fecha_pres_desde.isoformat() if env_fecha_pres_desde else ""),
@@ -568,6 +587,8 @@ class DashboardView(View):
             "caldas_periodo_filtro": caldas_periodo_filtro,
             "caldas_ano_filtro": caldas_ano_filtro,
             "caldas_clasi_filtro": caldas_clasi_filtro,
+            "enviado_filtro": enviado_filtro,
+            "envios_mun": envios_mun,
             "env_fecha_pago_desde": env_fecha_pago_desde.isoformat() if env_fecha_pago_desde else "",
             "env_fecha_pago_hasta": env_fecha_pago_hasta.isoformat() if env_fecha_pago_hasta else "",
             "env_fecha_pres_desde": env_fecha_pres_desde.isoformat() if env_fecha_pres_desde else "",
@@ -618,6 +639,7 @@ class ExportarView(View):
         caldas_periodo_filtro      = request.GET.get("caldas_periodo", "").strip()
         caldas_ano_filtro          = request.GET.get("caldas_ano", "").strip()
         caldas_clasi_filtro        = request.GET.get("caldas_clasi", "").strip()
+        enviado_filtro             = request.GET.get("enviado", "").strip().upper()
         env_fecha_pago_desde = _parse_fecha(request.GET.get("env_fecha_pago_desde", ""))
         env_fecha_pago_hasta = _parse_fecha(request.GET.get("env_fecha_pago_hasta", ""))
         env_fecha_pres_desde = _parse_fecha(request.GET.get("env_fecha_pres_desde", ""))
@@ -641,11 +663,18 @@ class ExportarView(View):
                 "caldas_ano": caldas_ano_filtro,
                 "caldas_clasi": caldas_clasi_filtro,
                 "consecutivos": consecutivos_exactos,
+                "enviado": enviado_filtro,
             }
             if tab == "encabezado":
                 headers, data = build_dec_rows(proceso, filtros)
             else:
                 headers, data = build_rows(proceso, filtros)
+
+            # Lo que sale en un archivo SAIMYR queda como «Enviado al municipio» (solo los pagados).
+            ext ={"excel": "xlsx", "csv": "csv"}.get(fmt, "txt")
+            envio_municipio.marcar(
+                proceso, {row[0] for row in data}, usuario=request.user,
+                archivo=f"{nombre_base}_saimyr_{timezone.localdate():%d-%m-%Y}.{ext}")
 
             if fmt == "excel":
                 import openpyxl
@@ -1243,13 +1272,17 @@ class BuscarCuentaView(View):
             return JsonResponse({"resultados": []})
         qs = (EncabezadoCXC.objects.filter(proceso__municipio=municipio, proceso__activo=True,
                                             consecutivo_cxc__icontains=q)
-              .select_related("proceso").order_by("proceso__orden", "-consecutivo_cxc")[:30])
+              .select_related("proceso", "proceso__municipio")
+              .annotate(_enviado=envio_municipio.subconsulta())
+              .order_by("proceso__orden", "-consecutivo_cxc")[:30])
         resultados = [{
             "id": e.id, "proceso_id": e.proceso_id, "proceso": e.proceso.nombre,
             "consecutivo": e.consecutivo_cxc,
             "nombre": e.razon_social or f"{e.primer_nombre or ''} {e.primer_apellido or ''}".strip(),
             "documento": e.numero_documento or "",
             "estado_pago": e.estado_pago or "",
+            # None = el municipio no lleva este control; True/False = enviado o no al municipio
+            "enviado": e._enviado if envio_municipio.aplica(e.proceso) else None,
             "total": float(e.total_a_pagar) if e.total_a_pagar is not None else 0,
         } for e in qs]
         return JsonResponse({"resultados": resultados})

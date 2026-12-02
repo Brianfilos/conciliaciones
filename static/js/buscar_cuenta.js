@@ -67,6 +67,13 @@
       const estado = document.createElement('span');
       estado.className = 'bc-valor';
       estado.textContent = r.estado_pago || '';
+      if (r.enviado !== null && r.enviado !== undefined) {
+        const env = document.createElement('small');
+        env.className = 'bc-enviado d-block';
+        env.textContent = r.enviado ? 'Enviado al municipio' : 'Sin enviar al municipio';
+        env.style.color = r.enviado ? '#198754' : '#6c757d';
+        estado.appendChild(env);
+      }
       const valor = document.createElement('span');
       valor.className = 'bc-valor';
       valor.textContent = money(r.total);

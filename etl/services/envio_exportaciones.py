@@ -33,7 +33,7 @@ _ETIQUETAS = {
     "q_nombre": "nombre", "q_desc": "descripción", "q_concepto": "concepto", "q_centro": "centro",
     "q_valor_unit": "valor unitario", "q_valor_tot": "valor total", "q_total_pagar": "total a pagar",
     "caldas_tipo_persona": "tipo de persona", "caldas_periodo": "período", "caldas_ano": "año",
-    "caldas_clasi": "clasificación", "env_fecha_pago_desde": "pago desde", "env_fecha_pago_hasta": "pago hasta",
+    "caldas_clasi": "clasificación", "enviado": "enviado al municipio", "env_fecha_pago_desde": "pago desde", "env_fecha_pago_hasta": "pago hasta",
     "env_fecha_pres_desde": "presentación desde", "env_fecha_pres_hasta": "presentación hasta",
 }
 _IGNORAR = {"tab", "format", "page", "per_page", "csrfmiddlewaretoken", "sort", "dir"}

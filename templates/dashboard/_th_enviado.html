@@ -1,0 +1,7 @@
+<th class="th-enviado"><div class="d-flex align-items-center gap-1">Enviado al municipio
+  <div class="dropdown"><button class="cf-btn{% if enviado_filtro %} cf-active{% endif %}" type="button" data-bs-toggle="dropdown">&#9660;</button>
+    <div class="dropdown-menu dropdown-menu-end cf-panel shadow" style="min-width:150px;"><ul class="cf-val-list">
+      <li><button type="button" class="cf-val-btn{% if not enviado_filtro %} active{% endif %}" onclick="cfVal('hf-enviado','')">Todos</button></li>
+      <li><button type="button" class="cf-val-btn{% if enviado_filtro == 'SI' %} active{% endif %}" onclick="cfVal('hf-enviado','SI')">Sí</button></li>
+      <li><button type="button" class="cf-val-btn{% if enviado_filtro == 'NO' %} active{% endif %}" onclick="cfVal('hf-enviado','NO')">No</button></li>
+    </ul></div></div></div></th>

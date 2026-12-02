@@ -2244,3 +2244,73 @@ class AutoRefreshLoginTests(TestCase):
         with patch("etl.services.auto_refresh.subprocess.Popen", side_effect=OSError("sin permiso")):
             resp = self.client.post(reverse("login"), {"username": "autorefresh3", "password": "Ar#2026"})
         self.assertEqual(resp.status_code, 302)  # login exitoso pese al fallo del disparo
+
+
+class EnviadoAlMunicipioTests(TestCase):
+    """Caldas: cada exportación SAIMYR marca sus consecutivos pagados como «Enviado al
+    municipio», y el tablero lo muestra y filtra (Sí / No)."""
+
+    def setUp(self):
+        from etl.models import EnvioMunicipio  # noqa: F401 - asegura que el modelo exista
+        self.mun = Municipio.objects.create(codigo="CALDAS", nombre="Caldas Envío Test")
+        self.p = Proceso.objects.create(municipio=self.mun, codigo="CXC_AUTO", nombre="Autorretención")
+        self.user = User.objects.create_user("cal", "cal@example.com", "Caldas#2026", municipio=self.mun, rol="OPERADOR")
+        ej = Ejecucion.objects.create(proceso=self.p, usuario=self.user)
+        _crear_encabezado(self.p, ej, "7001", "✓ PAGO REALIZADO", 1000, "Pagada SAS")
+        _crear_encabezado(self.p, ej, "7002", "PENDIENTE DE PAGO", 2000, "Pendiente SAS")
+        _crear_encabezado(self.p, ej, "7003", "✓ PAGO REALIZADO", 3000, "Otra Pagada SAS")
+        self.client.force_login(self.user)
+
+    def _enviados(self):
+        from etl.models import EnvioMunicipio
+        return set(EnvioMunicipio.objects.filter(proceso=self.p).values_list("consecutivo_cxc", flat=True))
+
+    def test_exportar_marca_solo_los_pagados_que_salen_en_el_archivo(self):
+        r = self.client.get(reverse("exportar", args=[self.p.id]), {"tab": "encabezado", "format": "csv", "q_consec": "700"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self._enviados(), {"7001", "7003"})
+
+    def test_exportar_con_filtro_marca_solo_lo_filtrado_y_conserva_la_primera_fecha(self):
+        from etl.models import EnvioMunicipio
+        self.client.get(reverse("exportar", args=[self.p.id]), {"tab": "detalle", "format": "txt", "q_consec": "7001"})
+        self.assertEqual(self._enviados(), {"7001"})
+        primera = EnvioMunicipio.objects.get(consecutivo_cxc="7001")
+        self.assertEqual(primera.usuario, self.user)
+        self.assertTrue(primera.archivo.endswith(".txt"))
+        self.client.get(reverse("exportar", args=[self.p.id]), {"tab": "encabezado", "format": "excel"})
+        self.assertEqual(self._enviados(), {"7001", "7003"})
+        self.assertEqual(EnvioMunicipio.objects.get(consecutivo_cxc="7001").fecha, primera.fecha)
+
+    def test_filtro_enviado_en_tablero_y_en_export(self):
+        self.client.get(reverse("exportar", args=[self.p.id]), {"tab": "encabezado", "format": "csv", "q_consec": "7001"})
+        url = reverse("dashboard", args=[self.p.id])
+        si = self.client.get(url, {"enviado": "SI"})
+        self.assertEqual([o.consecutivo_cxc for o in si.context["page_obj"]], ["7001"])
+        no = self.client.get(url, {"enviado": "NO"})
+        self.assertEqual(sorted(o.consecutivo_cxc for o in no.context["page_obj"]), ["7002", "7003"])
+        det = self.client.get(url, {"tab": "detalle", "enviado": "SI"})
+        self.assertEqual([o.encabezado.consecutivo_cxc for o in det.context["page_obj"]], ["7001"])
+        html = self.client.get(url).content.decode()
+        self.assertIn("Enviado al municipio", html)
+        self.assertIn('id="hf-enviado"', html)
+        csv = _texto(self.client.get(reverse("exportar", args=[self.p.id]),
+                                     {"tab": "encabezado", "format": "csv", "enviado": "NO"}).content)
+        self.assertNotIn("7001", csv)
+        self.assertIn("7002", csv)
+
+    def test_busqueda_de_inicio_dice_si_fue_enviado(self):
+        self.client.get(reverse("exportar", args=[self.p.id]), {"tab": "encabezado", "format": "csv", "q_consec": "7001"})
+        res = {r["consecutivo"]: r["enviado"] for r in
+               self.client.get(reverse("buscar_cuenta"), {"q": "700"}).json()["resultados"]}
+        self.assertEqual(res, {"7001": True, "7002": False, "7003": False})
+
+    def test_otros_municipios_no_se_marcan(self):
+        otro = Municipio.objects.create(codigo="TEST", nombre="Otro")
+        p = Proceso.objects.create(municipio=otro, codigo="CXC_AUTO", nombre="Auto")
+        u = User.objects.create_user("o2", "o2@example.com", "Otro#2026", municipio=otro, rol="OPERADOR")
+        _crear_encabezado(p, Ejecucion.objects.create(proceso=p, usuario=u), "8801", "✓ PAGO REALIZADO", 1)
+        self.client.force_login(u)
+        self.client.get(reverse("exportar", args=[p.id]), {"tab": "encabezado", "format": "csv"})
+        from etl.models import EnvioMunicipio
+        self.assertFalse(EnvioMunicipio.objects.exists())
+        self.assertIsNone(self.client.get(reverse("buscar_cuenta"), {"q": "8801"}).json()["resultados"][0]["enviado"])

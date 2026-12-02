@@ -119,6 +119,7 @@
       <input type="hidden" name="caldas_periodo"     id="hf-caldas_periodo"     value="{{ caldas_periodo_filtro }}">
       <input type="hidden" name="caldas_ano"         id="hf-caldas_ano"         value="{{ caldas_ano_filtro }}">
       <input type="hidden" name="caldas_clasi"       id="hf-caldas_clasi"       value="{{ caldas_clasi_filtro }}">
+      <input type="hidden" name="enviado"            id="hf-enviado"            value="{{ enviado_filtro }}">
       <input type="hidden" name="env_fecha_pago_desde" id="hf-env_fecha_pago_desde" value="{{ env_fecha_pago_desde }}">
       <input type="hidden" name="env_fecha_pago_hasta" id="hf-env_fecha_pago_hasta" value="{{ env_fecha_pago_hasta }}">
       <input type="hidden" name="env_fecha_pres_desde" id="hf-env_fecha_pres_desde" value="{{ env_fecha_pres_desde }}">
@@ -197,6 +198,7 @@
             </div>
           </div></th>
           <th>Ret/Auto</th>
+          {% include "dashboard/_th_enviado.html" %}
 
           {# ICA: columnas del formato de 124 cols SAIMYR (las que tenemos datos) #}
           {% else %}
@@ -259,6 +261,7 @@
               </div>
             </div>
           </div></th>
+          {% include "dashboard/_th_enviado.html" %}
           {% endif %}
 
           {# ══════════ OTROS MUNICIPIOS — ENCABEZADO ══════════ #}
@@ -536,6 +539,7 @@
               </ul></div></div></div></th>
           <th class="text-end">valor_pagado</th>
           <th>código_banco</th><th>número_cuenta</th><th>estado_pago</th>
+          {% include "dashboard/_th_enviado.html" %}
 
           {# ══════════ OTROS MUNICIPIOS — DETALLE ══════════ #}
           {% else %}
@@ -643,6 +647,7 @@
           <td class="small">W</td>
           <td class="small">{{ obj.fecha_cobro|date:"d/m/Y"|default:"—" }}</td>
           <td class="small fw-semibold">{{ caldas_ret_auto }}</td>
+          {% include "dashboard/_td_enviado.html" with consec=obj.consecutivo_cxc %}
           {% else %}
           {# ICA — columnas del formato de 124 cols (las que tenemos) #}
           {% with t=caldas_ica_totals|get_item:obj.pk %}
@@ -674,6 +679,7 @@
           <td class="text-end small cop-money">{{ t.bomberil|default:"" }}</td>
           <td class="small">W</td>
           <td class="small">{{ obj.fecha_cobro|date:"d/m/Y"|default:"—" }}</td>
+          {% include "dashboard/_td_enviado.html" with consec=obj.consecutivo_cxc %}
           {% endwith %}
           {% endif %}
         </tr>
@@ -734,6 +740,7 @@
           <td class="small">{{ obj.encabezado.datos_extra.codigo_banco|default:"1" }}</td>
           <td class="small">{{ obj.encabezado.datos_extra.numero_cuenta|default:"235" }}</td>
           <td class="small">{{ obj.encabezado.estado_pago|default:"" }}</td>
+          {% include "dashboard/_td_enviado.html" with consec=obj.encabezado.consecutivo_cxc %}
         </tr>
 
         {# ══════════ OTROS MUNICIPIOS — FILA DETALLE ══════════ #}

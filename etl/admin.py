@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import ConfiguracionEnvio, EnvioExportacion, Proceso, InsumoDefinicion, Ejecucion, EncabezadoCXC, DetalleCXC, InsumoEjecucion
+from .models import ConfiguracionEnvio, EnvioExportacion, EnvioMunicipio, Proceso, InsumoDefinicion, Ejecucion, EncabezadoCXC, DetalleCXC, InsumoEjecucion
 
 class InsumoInline(admin.TabularInline):
     model = InsumoDefinicion
@@ -40,3 +40,12 @@ class EnvioExportacionAdmin(admin.ModelAdmin):
 @admin.register(ConfiguracionEnvio)
 class ConfiguracionEnvioAdmin(admin.ModelAdmin):
     list_display = ["__str__", "actualizado", "actualizado_por"]
+
+
+@admin.register(EnvioMunicipio)
+class EnvioMunicipioAdmin(admin.ModelAdmin):
+    """Para revisar o corregir (borrar) marcas de «Enviado al municipio»."""
+    list_display = ["consecutivo_cxc", "proceso", "fecha", "origen", "archivo", "usuario"]
+    list_filter = ["origen", "proceso"]
+    search_fields = ["consecutivo_cxc", "archivo"]
+    date_hierarchy = "fecha"
