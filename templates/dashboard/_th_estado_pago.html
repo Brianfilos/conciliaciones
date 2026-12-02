@@ -1,0 +1,7 @@
+<th><div class="d-flex align-items-center gap-1">{{ etiqueta }}
+  <div class="dropdown"><button class="cf-btn{% if estado_pago_filtro %} cf-active{% endif %}" type="button" data-bs-toggle="dropdown">&#9660;</button>
+    <div class="dropdown-menu cf-panel shadow" style="min-width:150px;"><ul class="cf-val-list">
+      <li><button type="button" class="cf-val-btn{% if not estado_pago_filtro %} active{% endif %}" onclick="cfVal('hf-estado_pago','')">Todos</button></li>
+      <li><button type="button" class="cf-val-btn{% if estado_pago_filtro == 'PAGADO' %} active{% endif %}" onclick="cfVal('hf-estado_pago','PAGADO')">Pagado</button></li>
+      <li><button type="button" class="cf-val-btn{% if estado_pago_filtro == 'PENDIENTE' %} active{% endif %}" onclick="cfVal('hf-estado_pago','PENDIENTE')">Pendiente</button></li>
+    </ul></div></div></div></th>

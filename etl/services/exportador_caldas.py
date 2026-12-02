@@ -163,7 +163,8 @@ def build_dec_rows(proceso, filtros=None):
     if filtros.get("estado"):
         qs = qs.filter(estado_cxc__iexact=filtros["estado"])
     if filtros.get("estado_pago"):
-        qs = qs.filter(estado_pago__icontains=filtros["estado_pago"])
+        from etl.services.reporteria import q_estado_pago
+        qs = qs.filter(q_estado_pago(filtros["estado_pago"]))
     if filtros.get("caldas_tipo_persona"):
         qs = qs.filter(datos_extra__tipo_persona=filtros["caldas_tipo_persona"])
     if filtros.get("caldas_periodo"):
@@ -431,7 +432,8 @@ def build_rows(proceso, filtros=None):
     if filtros.get("estado"):
         qs = qs.filter(estado_cxc__iexact=filtros["estado"])
     if filtros.get("estado_pago"):
-        qs = qs.filter(estado_pago__icontains=filtros["estado_pago"])
+        from etl.services.reporteria import q_estado_pago
+        qs = qs.filter(q_estado_pago(filtros["estado_pago"]))
     if filtros.get("caldas_tipo_persona"):
         qs = qs.filter(datos_extra__tipo_persona=filtros["caldas_tipo_persona"])
     if filtros.get("caldas_periodo"):

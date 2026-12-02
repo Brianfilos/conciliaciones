@@ -1,0 +1,1 @@
+<td><span class="badge {% if 'PAGO REALIZADO' in estado|upper or 'PAGADAS POR OTROS BANCOS' in estado|upper %}bg-success{% elif estado %}bg-warning text-dark{% else %}bg-secondary{% endif %} small">{{ estado|default:"—" }}</span></td>

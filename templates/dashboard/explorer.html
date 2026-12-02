@@ -12,13 +12,13 @@
   /* ── column filter button ── */
   .cf-btn {
     background: none; border: none; padding: 0 2px;
-    color: rgba(255,255,255,.7); font-size: .7rem; line-height: 1;
+    color: #6B6C70; font-size: .7rem; line-height: 1;
     cursor: pointer; transition: color .15s;
     vertical-align: middle;
   }
-  .cf-btn:hover, .cf-btn.cf-active { color: #fff; }
-  .cf-btn.cf-active { color: #ffd700; }
-  .cf-btn.cf-active::after { content: "●"; font-size: .45rem; vertical-align: super; margin-left: 1px; color: #ffd700; }
+  .cf-btn:hover { color: #000; }
+  .cf-btn.cf-active { color: #508DFB; }
+  .cf-btn.cf-active::after { content: "●"; font-size: .45rem; vertical-align: super; margin-left: 1px; color: #508DFB; }
 
   /* ── dropdown panel ── */
   .cf-panel { min-width: 180px; padding: .5rem; font-size: .82rem; }
@@ -180,7 +180,7 @@
           <th>Nombre / Razón_social</th>
           <th>Direccion</th><th>Telefono</th><th>Email</th>
           <th class="text-end">Vlr_total_a_pagar</th>
-          <th>Estado</th>
+          {% include "dashboard/_th_estado_pago.html" with etiqueta="Estado" %}
           <th><div class="d-flex align-items-center gap-1">Fecha_registro
             <div class="dropdown"><button class="cf-btn{% if fecha_desde or fecha_hasta %} cf-active{% endif %}" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside">&#9660;</button>
               <div class="dropdown-menu cf-panel shadow p-2" style="min-width:230px;">
@@ -244,7 +244,7 @@
           <th class="text-end">total_a_pagar</th>
           <th>contrador_o_revisor</th><th>DI_c_o_r</th><th>nombre_c_o_r</th><th>Nro_tarj_prof</th>
           <th class="text-end">vlr_AVISOS</th><th class="text-end">vlr_SOBRETASA</th>
-          <th>Estado</th>
+          {% include "dashboard/_th_estado_pago.html" with etiqueta="Estado" %}
           <th><div class="d-flex align-items-center gap-1">Fecha_registro
             <div class="dropdown"><button class="cf-btn{% if fecha_desde or fecha_hasta %} cf-active{% endif %}" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside">&#9660;</button>
               <div class="dropdown-menu cf-panel shadow p-2" style="min-width:230px;">
@@ -538,7 +538,8 @@
                 {% for v in codigos_concepto %}{% if v %}<li><button type="button" class="cf-val-btn{% if v == q_concepto %} active{% endif %}" onclick="cfVal('hf-q_concepto','{{ v }}')">{{ v }}</button></li>{% endif %}{% endfor %}
               </ul></div></div></div></th>
           <th class="text-end">valor_pagado</th>
-          <th>código_banco</th><th>número_cuenta</th><th>estado_pago</th>
+          <th>código_banco</th><th>número_cuenta</th>
+          {% include "dashboard/_th_estado_pago.html" with etiqueta="estado_pago" %}
           {% include "dashboard/_th_enviado.html" %}
 
           {# ══════════ OTROS MUNICIPIOS — DETALLE ══════════ #}
@@ -644,7 +645,7 @@
           <td class="small">{{ obj.datos_extra.tel_tercero|default:"—" }}</td>
           <td class="small">{{ obj.datos_extra.email_tercero|default:"—" }}</td>
           <td class="text-end small cop-money">{{ obj.total_a_pagar|default:"" }}</td>
-          <td class="small">W</td>
+          {% include "dashboard/_td_estado_pago.html" with estado=obj.estado_pago %}
           <td class="small">{{ obj.fecha_cobro|date:"d/m/Y"|default:"—" }}</td>
           <td class="small fw-semibold">{{ caldas_ret_auto }}</td>
           {% include "dashboard/_td_enviado.html" with consec=obj.consecutivo_cxc %}
@@ -677,7 +678,7 @@
           <td class="small"></td><td class="small"></td><td class="small"></td><td class="small"></td>
           <td class="text-end small cop-money">{{ t.avisos|default:"" }}</td>
           <td class="text-end small cop-money">{{ t.bomberil|default:"" }}</td>
-          <td class="small">W</td>
+          {% include "dashboard/_td_estado_pago.html" with estado=obj.estado_pago %}
           <td class="small">{{ obj.fecha_cobro|date:"d/m/Y"|default:"—" }}</td>
           {% include "dashboard/_td_enviado.html" with consec=obj.consecutivo_cxc %}
           {% endwith %}
@@ -739,7 +740,7 @@
           <td class="text-end small cop-money">{{ obj.valor_total|default:"" }}</td>
           <td class="small">{{ obj.encabezado.datos_extra.codigo_banco|default:"1" }}</td>
           <td class="small">{{ obj.encabezado.datos_extra.numero_cuenta|default:"235" }}</td>
-          <td class="small">{{ obj.encabezado.estado_pago|default:"" }}</td>
+          {% include "dashboard/_td_estado_pago.html" with estado=obj.encabezado.estado_pago %}
           {% include "dashboard/_td_enviado.html" with consec=obj.encabezado.consecutivo_cxc %}
         </tr>
 
