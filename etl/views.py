@@ -1335,7 +1335,11 @@ class ExportarSeleccionView(View):
         exportar = ExportarView()
         respuestas = []
         for proceso_id, consecs in por_proceso.items():
-            freq = _RequestConFiltros(request.user, {"format": "excel", "consecutivos": ",".join(consecs)})
+            params = {"format": "excel", "consecutivos": ",".join(consecs)}
+            # Caldas: lo que se le entrega al municipio es la hoja de Pagos (SAIMYR), no Declaraciones.
+            if municipio.codigo == "CALDAS":
+                params["tab"] = "detalle"
+            freq = _RequestConFiltros(request.user, params)
             resp = exportar.get(freq, proceso_id)
             if getattr(resp, "status_code", None) == 200:
                 respuestas.append(resp)

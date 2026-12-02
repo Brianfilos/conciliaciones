@@ -2314,3 +2314,14 @@ class EnviadoAlMunicipioTests(TestCase):
         from etl.models import EnvioMunicipio
         self.assertFalse(EnvioMunicipio.objects.exists())
         self.assertIsNone(self.client.get(reverse("buscar_cuenta"), {"q": "8801"}).json()["resultados"][0]["enviado"])
+
+    def test_descargar_seleccionados_en_inicio_saca_la_hoja_de_pagos(self):
+        import io
+        import openpyxl
+        e = EncabezadoCXC.objects.get(proceso=self.p, consecutivo_cxc="7001")
+        r = self.client.post(reverse("exportar_seleccion"), {"ids": [e.id]})
+        self.assertEqual(r.status_code, 200)
+        encabezados = [c.value for c in openpyxl.load_workbook(io.BytesIO(r.content)).active[1]]
+        self.assertIn("comprobante_pago", encabezados)  # hoja de Pagos SAIMYR, no Declaraciones
+        self.assertNotIn("Bimestre_declarado", encabezados)
+        self.assertEqual(self._enviados(), {"7001"})
