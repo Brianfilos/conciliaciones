@@ -5,9 +5,9 @@
    el archivo a las demás apps. Sin dependencias; respeta "reducir movimiento". */
 (function () {
   var APPS = [
-    { id: 'cierre', nombre: 'Cierre fiscal', tag: 'La Estrella',
-      desc: 'Presupuesto, tesorería, contabilidad y bancos cruzados por fuente.',
-      url: 'https://cierrefiscal.filosdev.com/', color: '#508DFB',
+    { id: 'cierre', nombre: 'Cuadra Finanzas', tag: 'La Estrella',
+      desc: 'Cierre fiscal: presupuesto, tesorería, contabilidad y bancos cruzados por fuente.',
+      url: 'https://cuadrafinanzas.gobs.com.co/', color: '#508DFB',
       ico: '<path d="M3 17h14M5 14V9M10 14V5M15 14v-3"/>' },
     { id: 'conciliaciones', nombre: 'Cuadra ICA', tag: 'Municipios',
       desc: 'CxC, Declare y Pague, reportería y analítica por municipio.',
@@ -19,7 +19,7 @@
       ico: '<path d="M4 3h9l3 3v11H4zM7 10l2 2 4-4M7 15h6"/>' },
     { id: 'documentos', nombre: 'PDF, Excel y ZIP', tag: 'Herramientas',
       desc: 'Comprimir, unir, convertir, firmar y columnas de Excel a número.',
-      url: 'https://herramientas.filosdev.com/pdf/', color: '#508DFB',
+      url: 'https://herramientas.gobs.com.co/pdf/', color: '#508DFB',
       ico: '<path d="M4 3h9l3 3v11H4zM10 7v6M7 10l3 3 3-3"/>' },
     { id: 'fiscalizacion', nombre: 'Auditor con IA', tag: 'Fiscalización · Copacabana',
       desc: 'Omisos, sancionables e inexactos en tiempo real, con un agente de IA.',
@@ -27,8 +27,8 @@
       ico: '<circle cx="8.5" cy="8.5" r="5"/><path d="M12.5 12.5L17 17M6.5 8.5h4M8.5 6.5v4"/>' }
   ];
 
-  /* Portal con las cuatro apps (herramientas.filosdev.com); también lee esta lista */
-  var PORTAL = 'https://herramientas.filosdev.com/';
+  /* Portal con las cuatro apps (herramientas.gobs.com.co); también lee esta lista */
+  var PORTAL = 'https://herramientas.gobs.com.co/';
   window.GOBS_APPS = APPS;
   window.GOBS_PORTAL = PORTAL;
 
