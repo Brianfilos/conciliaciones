@@ -24,7 +24,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Remitente: {settings.DEFAULT_FROM_EMAIL}")
         try:
             n = send_mail(
-                "Prueba de correo — Sistema de CXC",
+                "Prueba de correo — Cuadra ICA",
                 "Si recibes este mensaje, el correo saliente del sistema está bien configurado.",
                 settings.DEFAULT_FROM_EMAIL, [opts["destinatario"]], fail_silently=False)
         except Exception as e:  # noqa: BLE001 - se traduce a una pista útil

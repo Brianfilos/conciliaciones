@@ -75,7 +75,7 @@ def enviar_temporal(usuario, plano, motivo="recuperacion"):
         "login_url": settings.SITE_URL.rstrip("/") + "/login/", "motivo": motivo,
         "con_logo": logo.exists(),
     }
-    asunto = ("Tu acceso al Sistema de CXC" if motivo == "alta" else "Contraseña temporal — Sistema de CXC")
+    asunto = ("Tu acceso a Cuadra ICA" if motivo == "alta" else "Contraseña temporal — Cuadra ICA")
     msg = EmailMultiAlternatives(
         asunto, render_to_string("accounts/email_temporal.txt", ctx),
         settings.DEFAULT_FROM_EMAIL, [usuario.email])

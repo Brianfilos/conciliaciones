@@ -48,7 +48,7 @@ def _avisar_falla(origen, detalle):
         return
     try:
         send_mail(
-            subject=f"[Sistema CXC] Falló la actualización automática de GOBS — {origen}",
+            subject=f"[Cuadra ICA] Falló la actualización automática de GOBS — {origen}",
             message=(f"La actualización automática desde GOBS falló para {origen}.\n\n"
                     f"Detalle:\n{detalle}\n\n"
                     "No se modificó ningún dato. Puedes cargarlo a mano desde 'Ejecutar "

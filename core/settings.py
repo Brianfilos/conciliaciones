@@ -134,7 +134,7 @@ if EMAIL_HOST:
     EMAIL_TIMEOUT = 15
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='Sistema de CXC <noreply@conciliaciones.gov.co>')
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='Cuadra ICA <noreply@gobs.com.co>')
 SITE_URL = config('SITE_URL', default='http://localhost:8000')
 PASSWORD_TEMPORAL_HORAS = config('PASSWORD_TEMPORAL_HORAS', default=24, cast=int)
 # Espera mínima entre dos recuperaciones del mismo usuario (evita que alguien inunde un buzón)

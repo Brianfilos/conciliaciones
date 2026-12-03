@@ -1,7 +1,7 @@
 /* ═════════════════════════════════════════════════════════════════
    GOBS · Key Visual Maestro, igual que la app de Cierre fiscal.
    Principales #508DFB, #FFFFFF, #000000 · complementarios #88B0FF, #6CD3A5, gris #EDEEEF.
-   Títulos Georgia Bold · texto Montserrat · formas escalonadas (esquina de la G).
+   Títulos Montserrat Bold · texto Montserrat · formas escalonadas (esquina de la G).
    Se carga después de main.css y mobile.css: solo cambia la apariencia, no la estructura.
    Los selectores llevan "body" para ganarle a los <style> propios de cada plantilla.
    ═════════════════════════════════════════════════════════════════ */
@@ -10,7 +10,7 @@
   --g-ink:#000000; --g-ink-2:#3A3A3D; --g-ink-3:#6B6C70;
   --g-accent:#508DFB; --g-accent-2:#88B0FF; --g-verde:#6CD3A5;
   --g-good:#1E8A4C; --g-warn:#A86F00; --g-crit:#D03B3B;
-  --g-title:Georgia,"Times New Roman",serif;
+  --g-title:"Montserrat",system-ui,"Segoe UI",sans-serif;
   --g-sombra-1:0 1px 2px rgba(10,20,45,.05),0 2px 8px -2px rgba(10,20,45,.06);
   --g-sombra-2:0 1px 2px rgba(10,20,45,.05),0 14px 32px -14px rgba(30,60,130,.28);
   --g-sombra-3:0 2px 4px rgba(10,20,45,.06),0 24px 48px -18px rgba(30,60,130,.35);

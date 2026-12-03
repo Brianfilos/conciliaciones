@@ -58,7 +58,7 @@ def _avisar_falla(origen, detalle):
         return
     try:
         send_mail(
-            subject=f"[Sistema CXC] Falló la actualización automática de SOFINET — {origen}",
+            subject=f"[Cuadra ICA] Falló la actualización automática de SOFINET — {origen}",
             message=(f"La descarga/carga automática desde SOFINET falló para {origen}.\n\n"
                     f"Detalle:\n{detalle}\n\n"
                     "No se modificó ningún dato. Revisa si el portal cambió de pantalla o si la "

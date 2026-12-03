@@ -14,6 +14,6 @@
 {% endif %}{% if firma_texto %}
 {{ firma_texto }}
 {% endif %}
-Enviado por {{ remitente_nombre }} desde el Sistema de CXC · GOBS Estrategias Públicas.
+Enviado por {{ remitente_nombre }} desde Cuadra ICA · GOBS Estrategias Públicas.
 La información contiene datos de contribuyentes: manéjala de forma confidencial.
 {% endautoescape %}

@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Ingresar · Conciliaciones · GOBS</title>
+  <title>Ingresar · Cuadra ICA · GOBS</title>
+  <meta name="description" content="Cuadra ICA: conciliación de cuentas por cobrar, declaraciones y pagos de Gobs Estrategias Públicas.">
   {% load static %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"></noscript>
   <link rel="icon" type="image/png" href="{% static 'img/marca/favicon.png' %}">
   <link rel="stylesheet" href="{% static 'css/gobs.css' %}">
   <style>*,*::before,*::after{box-sizing:border-box} body{margin:0} img{max-width:100%}</style>
@@ -15,11 +16,11 @@
 <body class="pagina-login">
 
 <div class="lg">
-  <section class="lg-arte" aria-label="GOBS · Conciliaciones">
+  <section class="lg-arte" aria-label="GOBS · Cuadra ICA">
     <div class="lg-formas" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
-    <img class="lg-logo" src="{% static 'img/marca/gobs_logo_blanco.png' %}" alt="Gobs · Estrategias Públicas">
+    <img class="lg-logo" src="{% static 'img/marca/gobs_logo_blanco.png' %}" alt="Gobs · Estrategias Públicas" width="600" height="253">
     <div class="lg-mensaje">
-      <span class="lg-eyebrow">Plataforma de conciliaciones</span>
+      <span class="lg-eyebrow">Cuadra ICA</span>
       <h1>Cada cuenta,<br>conciliada.</h1>
       <p>Cuentas por cobrar, declaraciones y pagos de cada municipio en un solo lugar, con la reportería lista para entregar.</p>
       <ul class="lg-puntos">
@@ -37,9 +38,9 @@
     </div>
   </section>
 
-  <section class="lg-form">
+  <section class="lg-form" role="main">
     <div class="lg-caja">
-      <img class="lg-simbolo" src="{% static 'img/marca/gobs_simbolo.png' %}" alt="">
+      <img class="lg-simbolo" src="{% static 'img/marca/gobs_simbolo.png' %}" alt="" width="256" height="256">
       <h2>Le damos<br>la bienvenida</h2>
       <p class="muted">Ingrese sus credenciales para continuar.</p>
 

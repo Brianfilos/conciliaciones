@@ -1,6 +1,6 @@
 {% autoescape off %}Hola {{ usuario.get_full_name|default:usuario.username }},
 
-{% if motivo == "alta" %}Se creó tu usuario en el Sistema de Conciliación de CXC.{% else %}Recibimos una solicitud para recuperar tu acceso al Sistema de Conciliación de CXC.{% endif %}
+{% if motivo == "alta" %}Se creó tu usuario en Cuadra ICA.{% else %}Recibimos una solicitud para recuperar tu acceso a Cuadra ICA.{% endif %}
 
 Usuario: {{ usuario.username }}
 Contraseña temporal: {{ temporal }}
