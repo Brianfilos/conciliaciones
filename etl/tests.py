@@ -2325,3 +2325,91 @@ class EnviadoAlMunicipioTests(TestCase):
         self.assertIn("comprobante_pago", encabezados)  # hoja de Pagos SAIMYR, no Declaraciones
         self.assertNotIn("Bimestre_declarado", encabezados)
         self.assertEqual(self._enviados(), {"7001"})
+
+
+class InsumosNoSeGuardanTests(TestCase):
+    """Al terminar una ejecución, los archivos cargados no se quedan en el servidor: solo el
+    juego de la última ejecución completada de cada proceso (lo releen el export ICA de Caldas
+    y el consecutivo de Régimen Simple de La Estrella)."""
+
+    def setUp(self):
+        import tempfile
+        from django.test import override_settings as _ov
+        self._tmp = tempfile.TemporaryDirectory()
+        self._ov = _ov(MEDIA_ROOT=self._tmp.name)
+        self._ov.enable()
+        from etl.models import InsumoDefinicion
+        mun = Municipio.objects.create(codigo="TEST", nombre="Prueba")
+        self.p = Proceso.objects.create(municipio=mun, codigo="CXC_AUTO", nombre="Auto")
+        self.otro = Proceso.objects.create(municipio=mun, codigo="CXC_RETE", nombre="Rete")
+        self.u = User.objects.create_user("ins", "ins@example.com", "Insumos#2026", municipio=mun, rol="OPERADOR")
+        self.defs = {p.id: InsumoDefinicion.objects.create(proceso=p, nombre="CXC", nombre_campo="cxc_csv")
+                     for p in (self.p, self.otro)}
+
+    def tearDown(self):
+        self._ov.disable()
+        self._tmp.cleanup()
+
+    def _ejecucion(self, proceso, estado):
+        from django.core.files.base import ContentFile
+        from etl.models import InsumoEjecucion
+        ej = Ejecucion.objects.create(proceso=proceso, usuario=self.u, estado=estado)
+        ins = InsumoEjecucion.objects.create(ejecucion=ej, insumo_def=self.defs[proceso.id],
+                                             archivo=ContentFile(b"a;b\n1;2\n", name="cxc.csv"),
+                                             nombre_original="cxc.csv")
+        return ej, ins.archivo.path
+
+    def test_completada_borra_las_anteriores_del_proceso_y_conserva_la_suya(self):
+        import os
+        from etl.services.insumos import limpiar_tras_ejecucion
+        _, vieja = self._ejecucion(self.p, "COMPLETADO")
+        _, fallida = self._ejecucion(self.p, "ERROR")
+        _, en_curso = self._ejecucion(self.p, "EJECUTANDO")
+        _, de_otro = self._ejecucion(self.otro, "COMPLETADO")
+        nueva_ej, nueva = self._ejecucion(self.p, "COMPLETADO")
+        limpiar_tras_ejecucion(nueva_ej)
+        self.assertFalse(os.path.exists(vieja))
+        self.assertFalse(os.path.exists(fallida))
+        self.assertTrue(os.path.exists(en_curso), "no se toca lo que sigue ejecutándose")
+        self.assertTrue(os.path.exists(de_otro), "no se toca otro proceso")
+        self.assertTrue(os.path.exists(nueva), "el último juego se conserva")
+
+    def test_ejecucion_con_error_borra_sus_propios_archivos(self):
+        import os
+        from etl.services.insumos import limpiar_tras_ejecucion
+        _, buena = self._ejecucion(self.p, "COMPLETADO")
+        mala_ej, mala = self._ejecucion(self.p, "ERROR")
+        limpiar_tras_ejecucion(mala_ej)
+        self.assertFalse(os.path.exists(mala))
+        self.assertTrue(os.path.exists(buena), "un error no borra el último juego bueno")
+
+    def test_el_motor_limpia_al_terminar(self):
+        import os
+        from unittest import mock
+        from etl.services.motor import MotorETL
+        _, vieja = self._ejecucion(self.p, "COMPLETADO")
+        ej, nueva = self._ejecucion(self.p, "PENDIENTE")
+        with mock.patch.object(MotorETL, "_completar_desde_gobs", side_effect=lambda a, f: a), \
+             mock.patch.object(MotorETL, "_get_processor") as proc, \
+             mock.patch.object(MotorETL, "_guardar"):
+            proc.return_value.procesar.return_value = (None, None)
+            MotorETL(ej).ejecutar({"cxc_csv": nueva})
+        ej.refresh_from_db()
+        self.assertEqual(ej.estado, "COMPLETADO")
+        self.assertFalse(os.path.exists(vieja))
+        self.assertTrue(os.path.exists(nueva))
+
+    def test_podar_insumos_solo_informa_sin_aplicar_y_borra_huerfanos_con_aplicar(self):
+        import os
+        from io import StringIO
+        from django.core.management import call_command
+        _, vieja = self._ejecucion(self.p, "COMPLETADO")
+        _, ultima = self._ejecucion(self.p, "COMPLETADO")
+        huerfano = os.path.join(self._tmp.name, "insumos_ejecucion", "huerfano.csv")
+        open(huerfano, "w").write("x")
+        call_command("podar_insumos", stdout=StringIO())
+        self.assertTrue(all(os.path.exists(x) for x in (vieja, ultima, huerfano)), "sin --aplicar no borra nada")
+        call_command("podar_insumos", "--aplicar", stdout=StringIO())
+        self.assertFalse(os.path.exists(vieja))
+        self.assertFalse(os.path.exists(huerfano))
+        self.assertTrue(os.path.exists(ultima))

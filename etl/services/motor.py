@@ -27,6 +27,10 @@ class MotorETL:
         finally:
             self.ejecucion.fecha_fin = timezone.now()
             self.ejecucion.save()
+            # Los datos ya quedaron en la base: los archivos cargados no se guardan
+            # (salvo el juego más reciente de cada proceso, ver services/insumos.py).
+            from etl.services.insumos import limpiar_tras_ejecucion
+            limpiar_tras_ejecucion(self.ejecucion)
 
     def _completar_desde_gobs(self, archivos, filtros):
         """Si el proceso tiene fuente en GOBS, trae declaraciones/actividades de PostgreSQL.
