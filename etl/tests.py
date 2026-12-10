@@ -2484,3 +2484,30 @@ class InsumosNoSeGuardanTests(TestCase):
         self.assertFalse(os.path.exists(vieja))
         self.assertFalse(os.path.exists(huerfano))
         self.assertTrue(os.path.exists(ultima))
+
+
+class RegimenSimpleNombresYTipoDocTests(TestCase):
+    """El cargue de SOFINET pide el código del documento (CC, CE, NIT) y, para personas,
+    los nombres separados. DIAN trae 'APELLIDO1 APELLIDO2 NOMBRE1 NOMBRE2'."""
+
+    def setUp(self):
+        from etl.services.estrella import ProcesadorEstrella
+        self.P = ProcesadorEstrella
+
+    def test_tipo_documento(self):
+        self.assertEqual(self.P._tipo_doc_rst("Cédula de Ciudadanía"), "CC")
+        self.assertEqual(self.P._tipo_doc_rst("Cédula de Extranjería"), "CE")
+        self.assertEqual(self.P._tipo_doc_rst("NIT"), "NIT")
+
+    def test_nombre_con_del_queda_en_segundo_nombre(self):
+        self.assertEqual(self.P._partir_nombre_rst("ARRIETA REINOSO ELVIRA DEL PILAR"), {
+            "primer_apellido": "ARRIETA", "segundo_apellido": "REINOSO",
+            "primer_nombre": "ELVIRA", "segundo_nombre": "DEL PILAR"})
+
+    def test_tres_palabras_y_apellido_con_de(self):
+        self.assertEqual(self.P._partir_nombre_rst("TISNES BOTERO CATHERINE"), {
+            "primer_apellido": "TISNES", "segundo_apellido": "BOTERO",
+            "primer_nombre": "CATHERINE", "segundo_nombre": ""})
+        r = self.P._partir_nombre_rst("DE LA CRUZ GOMEZ ANA MARIA")
+        self.assertEqual((r["primer_apellido"], r["segundo_apellido"], r["primer_nombre"], r["segundo_nombre"]),
+                         ("DE LA CRUZ", "GOMEZ", "ANA", "MARIA"))

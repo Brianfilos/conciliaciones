@@ -492,6 +492,46 @@ class ProcesadorEstrella(ProcesadorBase):
 
     ESTADO_RST_NUEVA = "NUEVA - PENDIENTE CARGUE"
 
+    @classmethod
+    def _tipo_doc_rst(cls, v):
+        """DIAN trae el nombre largo ('Cédula de Ciudadanía'); el cargue usa el código."""
+        t = cls._norm(v)
+        for clave, codigo in (("CIUDADAN", "CC"), ("EXTRANJER", "CE"), ("NIT", "NIT"), ("PASAPORTE", "PA"),
+                              ("TARJETA DE IDENTIDAD", "TI"), ("PERMISO", "PEP")):
+            if clave in t:
+                return codigo
+        return t[:10]
+
+    # Palabras que van pegadas a la siguiente: "DEL PILAR", "DE LA CRUZ", "DE LOS RIOS".
+    _PARTICULAS_NOMBRE = {"DE", "DEL", "LA", "LAS", "LOS", "SAN", "SANTA", "Y", "VAN", "VON"}
+
+    @classmethod
+    def _partir_nombre_rst(cls, nombre):
+        """'ARRIETA REINOSO ELVIRA DEL PILAR' → apellidos ARRIETA / REINOSO, nombres ELVIRA / DEL PILAR.
+        DIAN pone primero los dos apellidos y después los nombres; las partículas (DE, DEL,
+        DE LA...) quedan unidas a la palabra que sigue, y todo lo que sobra va al segundo nombre."""
+        grupos, pendiente = [], []
+        for t in nombre.upper().split():
+            pendiente.append(t)
+            if t not in cls._PARTICULAS_NOMBRE:
+                grupos.append(" ".join(pendiente))
+                pendiente = []
+        if pendiente:
+            if grupos:
+                grupos[-1] += " " + " ".join(pendiente)
+            else:
+                grupos.append(" ".join(pendiente))
+        a1, a2, n1, n2 = "", "", "", ""
+        if len(grupos) >= 4:
+            a1, a2, n1, n2 = grupos[0], grupos[1], grupos[2], " ".join(grupos[3:])
+        elif len(grupos) == 3:
+            a1, a2, n1 = grupos
+        elif len(grupos) == 2:
+            a1, n1 = grupos
+        elif grupos:
+            n1 = grupos[0]
+        return {"primer_apellido": a1, "segundo_apellido": a2, "primer_nombre": n1, "segundo_nombre": n2}
+
     def _regimen_simple(self):
         dec = self._leer_rst()
 
@@ -602,12 +642,22 @@ class ProcesadorEstrella(ProcesadorBase):
                 descripcion += " PERIODO " + periodo
             if f2593:
                 descripcion += " RADICADO F2593 No. " + f2593
+            if fecha_cobro is not None and not pd.isna(fecha_cobro):
+                # Como lo escribe SOFINET: "... DEL 9/09/2026" (día sin cero, mes con cero).
+                descripcion += f" DEL {fecha_cobro.day}/{fecha_cobro.month:02d}/{fecha_cobro.year}"
 
+            tipo_doc = self._tipo_doc_rst(row.get(col_doc_tipo))
+            nombre = " ".join(str(row.get(col_nombre) or "").split()) if col_nombre else ""
+            if tipo_doc == "NIT":
+                partes = {"razon_social": nombre}
+            else:  # persona natural: DIAN trae "APELLIDO1 APELLIDO2 NOMBRE1 NOMBRE2"
+                partes = self._partir_nombre_rst(nombre)
             filas_enc.append({
                 "consecutivo_cxc": consec, "consecutivo_original": f2593 or consec,
-                "tipo_documento": str(row.get(col_doc_tipo) or "").strip().upper(),
+                "tipo_documento": tipo_doc,
                 "numero_documento": self._limpiar_id_rst(row.get(col_doc_num)),
-                "razon_social": str(row.get(col_nombre) or "").strip() if col_nombre else "",
+                "primer_nombre": "", "segundo_nombre": "", "primer_apellido": "", "segundo_apellido": "",
+                "razon_social": "", **partes,
                 "fecha_cobro": fecha_cobro, "fecha_vencimiento": fecha_cobro,
                 "descripcion": descripcion,
                 "total_a_pagar": round(sum(split.values()) + n_val + o_val),
