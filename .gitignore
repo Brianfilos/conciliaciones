@@ -31,6 +31,7 @@ scripts/
 SESION_*.txt
 chat.txt
 _*.py
+!__init__.py
 
 # Backups locales
 backups/
