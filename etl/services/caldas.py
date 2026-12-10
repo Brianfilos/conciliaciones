@@ -12,6 +12,8 @@ Diferencias clave vs Copa/Estrella:
 import pandas as pd
 from muni.models import CIIUMunicipio
 from etl.services.base import ajustar_detalle_al_total
+from etl.services import cuadre_caldas
+from etl.services.cuadre_caldas import col_renglon
 
 
 # ── Mapeo tipo sanción → código OCC ──────────────────────────────────────────
@@ -115,12 +117,36 @@ def _num(v):
     return 0.0 if pd.isna(r) else float(r)
 
 
+def _num_o_none(v):
+    """Como _num, pero sin dato → None (para trazabilidad: nulo no es cero)."""
+    r = pd.to_numeric(v, errors="coerce")
+    return None if pd.isna(r) else float(r)
+
+
 class ProcesadorCaldas:
 
-    def __init__(self, proceso_codigo, archivos, municipio):
+    def __init__(self, proceso_codigo, archivos, municipio, simulacion=None):
         self.proceso_codigo = proceso_codigo
         self.archivos = archivos
         self.municipio = municipio
+        # Solo para simular correcciones (etl/services/simulacion_caldas.py); en producción es None.
+        # {"ciiu": {"7110": "SERVICIOS"}, "renglones": {"29": {"signo": -1, "reparto": True}}}
+        # Los conceptos de renglones simulados usan códigos "SIM-R<renglón>[-I/C/S]": no son
+        # códigos SAIMYR y el resultado nunca se guarda ni se exporta.
+        self.simulacion = simulacion or {}
+        self._tipos_cache = {}
+        # Homologaciones de renglones APROBADAS Y APLICADAS por un usuario autorizado
+        # (etl.Homologacion): códigos SAIMYR reales digitados con evidencia. Se suman a lo simulado.
+        self.reglas_renglones = self._reglas_aplicadas() if proceso_codigo == "DECLAREYPAGUE" else {}
+
+    def _reglas_aplicadas(self):
+        try:
+            from etl.models import Homologacion
+            qs = Homologacion.objects.filter(municipio=self.municipio, tipo=Homologacion.RENGLON,
+                                             estado=Homologacion.APLICADA)
+            return {h.objeto: h.parametros for h in qs.order_by("aplicado_en")}
+        except Exception:  # noqa: BLE001 - sin municipio en base (pruebas unitarias del procesador)
+            return {}
 
     def _leer(self, campo):
         """Insumo tabular: DataFrame (viene de GOBS) o ruta a un Excel subido."""
@@ -141,13 +167,15 @@ class ProcesadorCaldas:
     # ── helpers internos ─────────────────────────────────────────────────────
 
     def _tipo_ciiu(self, codigo):
-        try:
-            return CIIUMunicipio.objects.get(
-                municipio=self.municipio,
-                codigo=str(codigo).zfill(4)
-            ).tipo
-        except Exception:
-            return ""
+        cod = str(codigo).zfill(4)
+        if cod not in self._tipos_cache:
+            try:
+                tipo = CIIUMunicipio.objects.get(municipio=self.municipio, codigo=cod).tipo
+            except Exception:
+                tipo = ""
+            # Simulación: solo completa códigos que NO están en la codificación del municipio
+            self._tipos_cache[cod] = tipo or (self.simulacion.get("ciiu") or {}).get(cod, "")
+        return self._tipos_cache[cod]
 
     def _ciiu_code(self, raw):
         """Extrae el código numérico de un string CIIU como '4111-Construcción...'"""
@@ -451,11 +479,16 @@ class ProcesadorCaldas:
 
         df_enc = self._build_enc(dec)
         det_rows = []
+        ciiu_pend: dict = {}      # consecutivo -> [{codigo, valor}] (ver cuadre_caldas)
+        ajuste_r40: dict = {}     # consecutivo -> valor agregado por el ajuste de col 40
+        act_fuente: dict = {}     # consecutivo -> actividades tal como llegaron (trazabilidad)
 
         # Actividades desde declaraciones-actividades
         ciiu_col = _col(act, "CODIF", "CODIGO")
         val_col  = _col(act, "Impuestos de industria", "IMPUESTO")
         con_col  = _col(act, "Consecutivo")
+        ing_col  = _col(act, "Ingresos gravados")
+        tar_col  = _col(act, "Tarifa")
 
         if ciiu_col and val_col and con_col:
             act["_consec"] = act[con_col].apply(
@@ -465,6 +498,28 @@ class ProcesadorCaldas:
             act["_tipo"]  = act["_codigo"].apply(self._tipo_ciiu)
             act["_clasi"] = act["_tipo"].apply(self._clasi_char)
             act["_val"]   = pd.to_numeric(act[val_col], errors="coerce").fillna(0)
+
+            # Trazabilidad: cada actividad tal como llegó (código con su texto, estado del
+            # impuesto: nulo / vacío / cero / valor) y cómo la clasificó CuadraICA.
+            for _, ra in act[act["_consec"] != ""].iterrows():
+                bruto = ra.get(val_col)
+                act_fuente.setdefault(ra["_consec"], []).append({
+                    "fuente": str(ra.get(ciiu_col))[:120] if pd.notna(ra.get(ciiu_col)) else None,
+                    "codigo": ra["_codigo"],
+                    "tipo": ra["_tipo"] or "",
+                    "clasificacion": ra["_clasi"] or "",
+                    "impuesto": None if pd.isna(pd.to_numeric(bruto, errors="coerce")) else float(pd.to_numeric(bruto, errors="coerce")),
+                    "estado_impuesto": cuadre_caldas.estado_dato(bruto),
+                    "ingresos": _num_o_none(ra.get(ing_col)) if ing_col else None,
+                    "tarifa": _num_o_none(ra.get(tar_col)) if tar_col else None,
+                })
+
+            # CIIU sin clasificar (no está en la tabla CIIU del municipio): su impuesto NO se
+            # reparte en otro concepto; se conserva para el control de cuadre (cuadre_caldas).
+            sin_clasi = act[(act["_clasi"] == "") & (act["_val"] != 0) & (act["_consec"] != "")]
+            for (consec, codigo), grp in sin_clasi.groupby(["_consec", "_codigo"]):
+                ciiu_pend.setdefault(consec, []).append(
+                    {"codigo": str(codigo), "valor": float(grp["_val"].sum())})
 
             OCC_DEC = {"I": "OCC-0048", "C": "OCC-0047", "S": "OCC-046"}
             for (consec, clasi), grp in act.groupby(["_consec", "_clasi"]):
@@ -565,9 +620,46 @@ class ProcesadorCaldas:
                 if val:
                     det_rows.append(self._det_row(consec, "OCC-209", "", -abs(val)))
 
+        # ── Simulación: renglones sin código SAIMYR con un concepto hipotético ──
+        sim_reng = {**self.reglas_renglones, **(self.simulacion.get("renglones") or {})}
+        if sim_reng:
+            ica_tipo: dict = {}
+            for row in det_rows:
+                if row.get("codigo_concepto") in ("OCC-0048", "OCC-0047", "OCC-046"):
+                    d = ica_tipo.setdefault(row["consecutivo_cxc"], {})
+                    d[row["centro_costo"]] = d.get(row["centro_costo"], 0.0) + float(row["valor_total"])
+            for k, cfg in sim_reng.items():
+                c = col_renglon(dec.columns, k)
+                if not c:
+                    continue
+                for _, r in dec.iterrows():
+                    try:
+                        consec = str(int(float(r["Consecutivo"])))
+                    except Exception:
+                        continue
+                    val = abs(_num(r.get(c)))
+                    if not val:
+                        continue
+                    signo = cfg.get("signo", 1)
+                    tipos = ica_tipo.get(consec, {}) if cfg.get("reparto") else {}
+                    total_t = sum(v for v in tipos.values() if v > 0)
+                    if total_t > 0:
+                        partes = {cl: round(val * v / total_t) for cl, v in tipos.items() if v > 0}
+                        ultimo = max(partes, key=partes.get)
+                        partes[ultimo] += round(val - sum(partes.values()))
+                        codigos = cfg.get("codigos") or {}
+                        for cl, parte in partes.items():
+                            det_rows.append(self._det_row(consec, codigos.get(cl) or f"SIM-R{k}-{cl}", cl, signo * parte))
+                    else:
+                        if cfg.get("codigos") and not cfg.get("codigo"):
+                            continue   # regla por tipo sin ICA por tipo: no se reparte a ciegas, queda pendiente
+                        det_rows.append(self._det_row(consec, cfg.get("codigo") or f"SIM-R{k}", "", signo * val))
+
         # ── Ajuste por diferencia entre col 40 y suma de conceptos ─────────────
         # Solo se agrega si la diferencia es POSITIVA (col40 > suma_conceptos)
         col40 = _col(dec, "40.")
+        r22_col = col_renglon(dec.columns, "22")
+        r30_col = col_renglon(dec.columns, "30")
 
         if col40:
             # Acumular suma de conceptos por consecutivo
@@ -604,6 +696,13 @@ class ProcesadorCaldas:
                 if gap <= 0:
                     continue  # solo diferencias positivas
 
+                # Si la diferencia la explica algo conocido que todavía no tiene concepto
+                # (CIIU sin clasificar, renglón 22 o 30 sin código SAIMYR), no se carga al ICA:
+                # queda visible en el control de cuadre en vez de quedar mal clasificada.
+                if consec in ciiu_pend or any(
+                        _num(r.get(c)) for k, c in (("22", r22_col), ("30", r30_col)) if c and k not in sim_reng):
+                    continue
+
                 # Tipo CIIU predominante para este consecutivo
                 tipos = tipo_predominante.get(consec, {})
                 if not tipos:
@@ -623,8 +722,10 @@ class ProcesadorCaldas:
                     continue
 
                 det_rows.append(self._det_row(consec, occ, clasi, gap))
+                ajuste_r40[consec] = float(gap)
 
         df_det = pd.DataFrame(det_rows) if det_rows else self._empty_det()
+        self._cuadre_declare(dec, df_enc, det_rows, ciiu_pend, ajuste_r40, act_fuente)
 
         # descripcion y total
         ano_col = _col(dec, "Año Gravable", "A")
@@ -640,3 +741,44 @@ class ProcesadorCaldas:
             df_enc.at[idx, "total_a_pagar"] = pd.to_numeric(r.get(tot_col, None), errors="coerce") if tot_col else None
 
         return df_enc, df_det
+
+    def _cuadre_declare(self, dec, df_enc, det_rows, ciiu_pend, ajuste_r40, act_fuente=None):
+        """Guarda en datos_extra los renglones de la declaración y el resultado del control de
+        cuadre (cuadre_caldas.evaluar). Solo describe: no cambia ningún concepto ni total."""
+        if df_enc.empty:
+            return
+        suma: dict = {}
+        for row in det_rows:
+            c = row["consecutivo_cxc"]
+            suma[c] = suma.get(c, 0.0) + float(row["valor_total"])
+
+        cols = {k: col_renglon(dec.columns, k) for k in cuadre_caldas.RENGLONES_GUARDADOS if k != "31v"}
+        cols["31v"] = _col(dec, "Digite valor sanciones")
+
+        por_consec = {}
+        for _, r in dec.iterrows():
+            try:
+                consec = str(int(float(r["Consecutivo"])))
+            except Exception:
+                continue
+            por_consec.setdefault(consec, r)
+
+        for idx, enc in df_enc.iterrows():
+            consec = enc["consecutivo_cxc"]
+            extra = dict(enc["datos_extra"]) if isinstance(enc["datos_extra"], dict) else {}
+            r = por_consec.get(consec)
+            try:
+                renglones = {k: (None if c is None or pd.isna(pd.to_numeric(r.get(c), errors="coerce"))
+                                 else float(pd.to_numeric(r.get(c), errors="coerce")))
+                             for k, c in cols.items()}
+                extra["renglones"] = {k: v for k, v in renglones.items() if v is not None}
+                # Estado del dato en la fuente: nulo ≠ vacío ≠ cero (no se asume que vacío sea 0)
+                extra["fuente_renglones"] = {k: cuadre_caldas.estado_dato(r.get(c) if c else None)
+                                             for k, c in cols.items()}
+                extra["actividades"] = (act_fuente or {}).get(consec, [])
+                extra["cuadre"] = cuadre_caldas.evaluar(
+                    renglones, suma.get(consec, 0.0), ciiu_pend.get(consec), ajuste_r40.get(consec, 0.0),
+                    homologados=set(self.simulacion.get("renglones") or ()) | set(self.reglas_renglones))
+            except Exception as e:  # un radicado mal formado no tumba el lote: queda marcado
+                extra["cuadre"] = cuadre_caldas.error(f"{type(e).__name__}: {e}")
+            df_enc.at[idx, "datos_extra"] = extra

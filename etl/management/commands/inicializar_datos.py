@@ -195,3 +195,5 @@ class Command(BaseCommand):
             pass
 
         self.stdout.write(self.style.SUCCESS("\nInicialización completada."))
+        from auditoria.registro import registrar
+        registrar(None, "comando", "inicializar_datos", tipo="CAMBIO", origen="COMANDO")

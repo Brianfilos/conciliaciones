@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Auditoría y trazabilidad{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Auditoría y trazabilidad</h1>
+    <p class="text-muted small mb-0">
+      {% if es_super %}Todos los municipios y los eventos del sistema.{% else %}Solo {{ request.user.municipio.nombre }}.{% endif %}
+      Los registros no se pueden editar ni borrar.
+    </p>
+  </div>
+  {% if tab != "resumen" and tab != "descuadres" %}
+  <a class="btn btn-sm btn-outline-success" href="?{{ querystring }}&format=excel">
+    <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>Descargar
+  </a>
+  {% endif %}
+</div>
+
+<nav class="aud-tabs mb-3" aria-label="Secciones de auditoría">
+  {% for k, nombre in tabs.items %}
+  <a href="?tab={{ k }}" class="aud-tab{% if tab == k %} is-active{% endif %}"{% if tab == k %} aria-current="page"{% endif %}>{{ nombre }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab != "resumen" and tab != "descuadres" %}
+<form method="get" class="aud-filtros card card-body py-2 mb-3">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <label>Desde <input type="date" name="desde" value="{{ f.desde }}" class="form-control form-control-sm"></label>
+  <label>Hasta <input type="date" name="hasta" value="{{ f.hasta }}" class="form-control form-control-sm"></label>
+  <label>Usuario <input type="text" name="usuario" value="{{ f.usuario }}" class="form-control form-control-sm" placeholder="nombre de usuario"></label>
+  {% if es_super %}
+  <label>Municipio
+    <select name="municipio" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for m in municipios %}<option value="{{ m.id }}" {% if f.municipio == m.id|stringformat:"s" %}selected{% endif %}>{{ m.nombre }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% if tab == "errores" %}
+  <label>Proceso
+    <select name="proceso" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for p in procesos_f %}<option value="{{ p.id }}" {% if f.proceso == p.id|stringformat:"s" %}selected{% endif %}>{% if es_super %}{{ p.municipio.nombre }} · {% endif %}{{ p.nombre }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Tipo de error
+    <select name="tipo" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for v, n in categorias %}<option value="{{ v }}" {% if f.tipo == v %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if f.ejecucion %}<input type="hidden" name="ejecucion" value="{{ f.ejecucion }}">{% endif %}
+  {% endif %}
+  {% if tab == "procesos" %}
+  <label>Estado
+    <select name="resultado" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for v in "COMPLETADO ERROR EJECUTANDO PENDIENTE"|split:" " %}<option value="{{ v }}" {% if f.resultado == v %}selected{% endif %}>{{ v|title }}</option>{% endfor %}
+    </select>
+  </label>
+  {% elif tab != "accesos" %}
+  <label>Resultado
+    <select name="resultado" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for v, n in resultados %}<option value="{{ v }}" {% if f.resultado == v %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Buscar <input type="text" name="q" value="{{ f.q }}" class="form-control form-control-sm" placeholder="objeto o acción"></label>
+  {% endif %}
+  <button class="btn btn-sm btn-primary align-self-end" type="submit">Filtrar</button>
+</form>
+{% endif %}
+
+{% if tab == "resumen" %}
+<p class="small text-muted mb-2">Últimos 30 días.</p>
+<div class="cuadre-resumen mb-4">
+  {% for nombre, n, destino in kpis %}
+  <a class="cuadre-kpi" href="?tab={{ destino }}"><span class="cuadre-kpi-n">{{ n }}</span><span class="cuadre-kpi-t">{{ nombre }}</span></a>
+  {% endfor %}
+</div>
+<h2 class="h6 fw-bold">Actividad reciente</h2>
+{% include "auditoria/_eventos.html" with filas=recientes %}
+
+{% elif tab == "accesos" %}
+<div class="card shadow-sm"><div class="table-responsive tabla-fija">
+<table class="table table-sm table-hover mb-0 align-middle dashboard-table">
+  <thead><tr><th>Usuario</th><th>Municipio</th><th>Ingreso</th><th>Última actividad</th><th>Salida</th><th>Estado</th><th>IP</th><th>Navegador</th></tr></thead>
+  <tbody>
+  {% for s in filas %}
+  <tr>
+    <td class="fw-semibold">{{ s.usuario.username }}</td>
+    <td>{{ s.municipio.nombre|default:"—" }}</td>
+    <td class="small">{{ s.inicio|date:"d/m/Y H:i" }}{% if not s.inicio_confirmado %} <span class="text-muted" title="La sesión ya estaba abierta cuando se activó la auditoría: el ingreso real fue antes">(aprox.)</span>{% endif %}</td>
+    <td class="small">{{ s.ultima_actividad|date:"d/m/Y H:i" }}</td>
+    <td class="small">{% if s.cierre %}{{ s.cierre|date:"d/m/Y H:i" }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+    <td>{% if s.abierta %}<span class="cuadre-badge cuadre-cuadrado">Abierta</span>{% elif s.motivo_cierre == "EXPIRADA" %}<span class="cuadre-badge cuadre-sin_evaluar" title="Sin actividad desde la última hora registrada">Expirada</span>{% elif s.motivo_cierre == "REVOCADA" %}<span class="cuadre-badge cuadre-error">Revocada</span>{% else %}<span class="cuadre-badge cuadre-sin_evaluar">{{ s.get_motivo_cierre_display }}</span>{% endif %}</td>
+    <td class="small font-monospace">{{ s.ip|default:"" }}</td>
+    <td class="small">{{ s.navegador }} · {{ s.dispositivo }}</td>
+  </tr>
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">Sin sesiones en el rango.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+{% elif tab == "procesos" %}
+<div class="card shadow-sm"><div class="table-responsive tabla-fija">
+<table class="table table-sm table-hover mb-0 align-middle dashboard-table">
+  <thead><tr><th>#</th><th>Proceso</th><th>Usuario</th><th>Inicio</th><th class="text-end">Duración</th><th>Estado</th><th>Origen</th><th class="text-end">Nuevos / act.</th><th>Insumos</th><th>Cuadre</th></tr></thead>
+  <tbody>
+  {% for e in filas %}
+  <tr>
+    <td class="small font-monospace" title="{{ e.uuid|default:'' }}">{{ e.pk }}</td>
+    <td>{{ e.proceso.nombre }}<div class="small text-muted">{{ e.proceso.municipio.nombre }}</div></td>
+    <td class="small">{{ e.usuario.username }}{% if e.automatico %} <span class="text-muted">(automático)</span>{% endif %}</td>
+    <td class="small">{{ e.fecha_inicio|date:"d/m/Y H:i" }}</td>
+    <td class="small text-end">{% if e.duracion_ms %}{{ e.duracion_ms|div:1000|floatformat:1 }} s{% else %}—{% endif %}</td>
+    <td>{% if e.estado == "COMPLETADO" %}<span class="cuadre-badge cuadre-cuadrado">Completado</span>{% elif e.estado == "ERROR" %}<span class="cuadre-badge cuadre-error">Error</span>{% else %}<span class="cuadre-badge cuadre-sin_evaluar">{{ e.get_estado_display }}</span>{% endif %}</td>
+    <td class="small">{{ e.origen|default:"—" }}</td>
+    <td class="small text-end">{{ e.registros_nuevos }} / {{ e.registros_duplicados }}</td>
+    <td class="small">{% for a in e.archivos %}<div title="{{ a.sha256|default:a.huella }}">{{ a.nombre|default:a.campo }}{% if a.filas %} · {{ a.filas }} filas{% endif %}</div>{% empty %}<span class="text-muted">—</span>{% endfor %}</td>
+    <td class="small">{% for k, v in e.resumen.cuadre.items %}<div><span class="cuadre-badge cuadre-{{ k|lower }}">{{ v }}</span> {{ k|lower|humano|truncatechars:16 }}</div>{% empty %}—{% endfor %}</td>
+  </tr>
+  {% empty %}<tr><td colspan="10" class="text-center text-muted py-4">Sin ejecuciones en el rango.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+{% elif tab == "descuadres" %}
+<div class="card shadow-sm"><div class="table-responsive">
+<table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>Proceso</th>{% for k, n in estados.items %}<th class="text-end">{{ n }}</th>{% endfor %}<th></th></tr></thead>
+  <tbody>
+  {% for d in descuadres %}
+  <tr>
+    <td class="fw-semibold">{{ d.proceso.nombre }}<div class="small text-muted">{{ d.proceso.municipio.nombre }}</div></td>
+    {% for k, n in estados.items %}<td class="text-end">{{ d.r|get_item:k }}</td>{% endfor %}
+    <td><a href="{% url 'cuadre' d.proceso.id %}" class="btn btn-sm btn-outline-primary">Ver control</a></td>
+  </tr>
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">Ningún proceso de este alcance tiene control de cuadre todavía (hoy aplica a Declare y Pague de Caldas).</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+{% else %}
+{% if tab == "errores" %}
+<h2 class="h6 fw-bold mb-2">Ejecuciones con errores o inconsistencias
+  {% if f.ejecucion %}<span class="small fw-normal text-muted">· solo la ejecución #{{ f.ejecucion }} · <a href="?tab=errores">ver todas</a></span>{% endif %}</h2>
+<div class="card shadow-sm mb-4"><div class="table-responsive">
+<table class="table table-sm table-hover mb-0 align-middle">
+  <thead><tr><th>#</th><th>Proceso</th><th>Usuario</th><th>Fecha</th><th>Resultado</th><th>Tipos de error</th><th class="text-end">Incidencias</th><th class="text-end">Corregidos después</th><th></th></tr></thead>
+  <tbody>
+  {% for r in ej_err %}
+  <tr>
+    <td class="small font-monospace" title="{{ r.e.uuid|default:'' }}">{{ r.e.pk }}</td>
+    <td>{{ r.e.proceso.nombre }}<div class="small text-muted">{{ r.e.proceso.municipio.nombre }}</div></td>
+    <td class="small">{{ r.e.usuario.username }}{% if r.e.automatico %} <span class="text-muted">(automático)</span>{% endif %}</td>
+    <td class="small">{{ r.e.fecha_inicio|date:"d/m/Y H:i" }}</td>
+    <td class="small">{{ r.resultado }}</td>
+    <td class="small">{% for c in r.cats %}<div>{{ c.nombre }} <span class="text-muted">({{ c.n }})</span></div>{% empty %}—{% endfor %}</td>
+    <td class="small text-end">{{ r.n }}</td>
+    <td class="small text-end">{{ r.corregidos }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'resultado_ejecucion' r.e.pk %}" title="Ver el resultado">Ver</a>
+      {% if r.n %}<a class="btn btn-sm btn-outline-success" href="{% url 'reporte_errores' r.e.pk %}" title="Descargar el reporte de errores"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i><span class="visually-hidden">Descargar reporte</span></a>{% endif %}
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="9" class="text-center text-muted py-3">Sin ejecuciones con errores en el rango.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% if ej_page.has_other_pages %}
+<nav class="mb-3" aria-label="Paginación de ejecuciones"><ul class="pagination pagination-sm mb-0">
+  {% if ej_page.has_previous %}<li class="page-item"><a class="page-link" href="?{{ querystring }}&epage={{ ej_page.previous_page_number }}">Anterior</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ ej_page.number }} / {{ ej_page.paginator.num_pages }}</span></li>
+  {% if ej_page.has_next %}<li class="page-item"><a class="page-link" href="?{{ querystring }}&epage={{ ej_page.next_page_number }}">Siguiente</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+<h2 class="h6 fw-bold mb-2">Eventos de error y seguridad</h2>
+{% endif %}
+{% include "auditoria/_eventos.html" %}
+{% endif %}
+
+{% if page_obj and page_obj.has_other_pages %}
+<nav class="mt-2" aria-label="Paginación"><ul class="pagination pagination-sm mb-0">
+  {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{{ querystring }}&page={{ page_obj.previous_page_number }}">Anterior</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+  {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{{ querystring }}&page={{ page_obj.next_page_number }}">Siguiente</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% endblock %}

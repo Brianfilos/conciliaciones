@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Clasificación comercial{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'caracterizacion' %}">Caracterización empresarial</a> &rsaquo; <span>Clasificación comercial</span>{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reporteria.css' %}{{ static_v }}">
+<link rel="stylesheet" href="{% static 'css/caracterizacion.css' %}{{ static_v }}">
+{% endblock %}
+{% block content %}
+<div class="rp car">
+  <div class="rp-head">
+    <div>
+      <h1 class="rp-title">Clasificación comercial</h1>
+      <p class="rp-sub">{{ municipio_actual.nombre }} <span>Grandes superficies, cadenas comerciales y comercio de gran formato</span></p>
+    </div>
+    <nav class="rp-tabs" aria-label="Caracterización">
+      <a href="{% url 'caracterizacion' %}">Tablero</a>
+      <a class="on" href="{% url 'caracterizacion_clasificaciones' %}" aria-current="page">Clasificación comercial</a>
+      <a href="{% url 'caracterizacion_metodologia' %}">Metodología</a>
+    </nav>
+  </div>
+
+  {% if not doble_validacion_local %}
+  <div class="alert alert-warning small" role="status">
+    <strong>Doble validación no disponible en el municipio.</strong> {{ municipio_actual.nombre }} no tiene al menos dos
+    usuarios activos que puedan proponer y aprobar ({{ n_aprobadores }} con permiso de aprobar). Las propuestas quedan
+    pendientes hasta que las revise otro usuario autorizado o un administrador general de GOBS. Quien propone nunca aprueba.
+  </div>
+  {% endif %}
+  <div class="alert alert-light border small">
+    No existe una clasificación oficial en GOBS. Una empresa solo cuenta como <strong>confirmada</strong> cuando un usuario autorizado
+    aprueba la clasificación con evidencia y fuente. Quien propone no puede aprobar. Nada se modifica en GOBS ni en las reglas del ICA.
+  </div>
+
+  <div class="rp-grid">
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><div><h2>Candidatas sugeridas por el sistema</h2>
+        <p class="rp-hint">Posibles grandes superficies, cadenas o comercios de gran formato según la metodología. No son
+          resultados: para contar deben proponerse con evidencia y aprobarse por otra persona.</p></div></header>
+      {% if candidatos %}
+      <div class="car-tabla-scroll">
+        <table class="rp-table car-exp">
+          <thead><tr><th scope="col">Documento</th><th scope="col">Nombre</th><th scope="col">Sugerencia</th><th scope="col">Actividad principal</th><th scope="col">Tamaño estimado</th>{% if puede.crear %}<th scope="col">Acción</th>{% endif %}</tr></thead>
+          <tbody>
+          {% for c in candidatos %}
+            <tr><td>{{ c.documento }}</td><td>{{ c.nombre }}</td><td>{{ c.categoria_txt }}</td>
+              <td>{{ c.ciiu }} {{ c.actividad }}</td><td>{{ c.tamano }}</td>
+              {% if puede.crear %}<td><button type="button" class="rp-btn car-proponer" data-id="{{ c.id_registro }}" data-ref="{{ c.documento }} · {{ c.nombre }}" data-cat="{{ c.categoria }}">Proponer</button></td>{% endif %}</tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="rp-empty">No hay candidatos con los criterios actuales.</p>{% endif %}
+    </article>
+
+    {% if puede.crear %}
+    <article class="rp-card rp-wide" id="proponer">
+      <header class="rp-card-h"><div><h2>Proponer una clasificación</h2><p class="rp-hint">Todos los campos son obligatorios.</p></div></header>
+      <form method="post" action="{% url 'caracterizacion_clasificaciones' %}?municipio={{ municipio_actual.codigo|urlencode }}" class="row g-3">
+        {% csrf_token %}
+        <input type="hidden" name="id_registro" id="c-id">
+        <div class="col-md-4" id="c-doc-grupo"><label class="form-label small" for="c-doc">Documento (NIT o cédula, sin DV)</label>
+          <input class="form-control form-control-sm" id="c-doc" name="documento" inputmode="numeric" pattern="[0-9.\- ]{5,20}" required autocomplete="off"></div>
+        <div class="col-md-4" id="c-ref-grupo" hidden><span class="form-label small d-block">Empresa candidata</span>
+          <span class="small" id="c-ref"></span> <button type="button" class="btn btn-link btn-sm p-0" id="c-otro">Escribir otro documento</button></div>
+        <div class="col-md-4"><label class="form-label small" for="c-cat">Categoría</label>
+          <select class="form-select form-select-sm" id="c-cat" name="categoria" required>
+            {% for k, n in categorias %}<option value="{{ k }}">{{ n }}</option>{% endfor %}
+          </select></div>
+        <div class="col-md-4"><label class="form-label small" for="c-fuente">Fuente</label>
+          <input class="form-control form-control-sm" id="c-fuente" name="fuente" maxlength="200" required placeholder="Visita de fiscalización, acto administrativo…"></div>
+        <div class="col-md-6"><label class="form-label small" for="c-motivo">Motivo</label>
+          <textarea class="form-control form-control-sm" id="c-motivo" name="motivo" rows="3" maxlength="2000" required></textarea></div>
+        <div class="col-md-6"><label class="form-label small" for="c-evid">Evidencia</label>
+          <textarea class="form-control form-control-sm" id="c-evid" name="evidencia" rows="3" maxlength="4000" required placeholder="Área de venta, número de sedes, formato, documento de soporte…"></textarea></div>
+        <div class="col-12"><button class="btn btn-sm btn-primary" type="submit">Proponer clasificación</button></div>
+      </form>
+    </article>
+    {% endif %}
+
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><div><h2>Historial de clasificaciones</h2><p class="rp-hint">No se elimina: las decisiones quedan registradas.</p></div></header>
+      {% if clasificaciones %}
+      <div class="car-tabla-scroll">
+      <table class="rp-table car-exp">
+        <thead><tr><th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Nombre</th><th scope="col">Categoría</th><th scope="col">Estado</th><th scope="col">Motivo / evidencia / fuente</th><th scope="col">Propuso</th><th scope="col">Decisión</th><th scope="col">Historial</th></tr></thead>
+        <tbody>
+        {% for c in clasificaciones %}
+          <tr>
+            <td>{{ c.solicitado_en|date:"d/m/Y" }}</td>
+            <td>{{ c.documento_mostrar }}</td>
+            <td>{{ c.nombre_mostrar }}</td><td>{{ c.get_categoria_display }}</td><td>{{ c.get_estado_display }}</td>
+            <td title="{{ c.evidencia }}">{{ c.motivo|truncatechars:60 }} · {{ c.fuente }}</td>
+            <td>{{ c.solicitado_por }}</td>
+            <td>
+              {% if c.estado == "SUGERIDA" and puede.aprobar and c.solicitado_por_id != request.user.pk %}
+              <form method="post" action="{% url 'caracterizacion_clasificacion_decidir' c.pk %}?municipio={{ municipio_actual.codigo|urlencode }}" class="d-flex gap-1 flex-wrap">
+                {% csrf_token %}
+                <label class="visually-hidden" for="obs-{{ c.pk }}">Observación</label>
+                <input class="form-control form-control-sm" id="obs-{{ c.pk }}" name="observacion" placeholder="Observación" required maxlength="2000" style="min-width:160px">
+                <button class="btn btn-sm btn-success" name="decision" value="CONFIRMADA">Confirmar</button>
+                <button class="btn btn-sm btn-outline-danger" name="decision" value="RECHAZADA">Rechazar</button>
+              </form>
+              {% elif c.decidido_por %}{{ c.decidido_por }} · {{ c.decidido_en|date:"d/m/Y" }}<br><small class="text-muted">{{ c.observacion_decision|truncatechars:60 }}</small>
+              {% elif c.estado == "SUGERIDA" and c.solicitado_por_id == request.user.pk %}<span class="text-muted">Pendiente: la debe revisar otra persona</span>
+              {% else %}<span class="text-muted">Pendiente</span>{% endif %}
+            </td>
+            <td><details><summary class="small">{{ c.historial|length }} evento{{ c.historial|length|pluralize }}</summary>
+              <ul class="small mb-0 ps-3">{% for e in c.historial %}<li>{{ e.fecha|date:"d/m/Y H:i" }} · {{ e.usuario|default:"sistema" }} · {{ e.accion }}{% if e.detalle.decision %} ({{ e.detalle.decision|lower }}){% endif %}</li>{% empty %}<li>Sin eventos</li>{% endfor %}</ul>
+            </details></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}<p class="rp-empty">Aún no hay clasificaciones registradas.</p>{% endif %}
+    </article>
+  </div>
+</div>
+<script>
+function modoDocumento(manual) {
+  var doc = document.getElementById('c-doc');
+  document.getElementById('c-doc-grupo').hidden = !manual;
+  document.getElementById('c-ref-grupo').hidden = manual;
+  doc.required = manual;
+  if (manual) { document.getElementById('c-id').value = ''; }
+}
+var otro = document.getElementById('c-otro');
+if (otro) otro.addEventListener('click', function () { modoDocumento(true); document.getElementById('c-doc').focus(); });
+document.querySelectorAll('.car-proponer').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.getElementById('c-id').value = b.dataset.id;
+    document.getElementById('c-ref').textContent = b.dataset.ref;
+    document.getElementById('c-doc').value = '';
+    modoDocumento(false);
+    document.getElementById('c-cat').value = b.dataset.cat;
+    document.getElementById('proponer').scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('c-motivo').focus();
+  });
+});
+</script>
+{% endblock %}

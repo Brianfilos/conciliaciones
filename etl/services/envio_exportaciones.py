@@ -69,6 +69,7 @@ def _exportar(usuario, proceso, params):
     from etl.views import ExportarView  # import tardío: evita ciclos
     req = RequestFactory().get(f"/etl/exportar/{proceso.id}/", params)
     req.user = usuario
+    req._via_correo = True  # la auditoría lo distingue de una descarga
     resp = ExportarView().get(req, proceso.id)
     if resp.status_code != 200 or not resp.has_header("Content-Disposition"):
         raise EnvioError(f"No se pudo generar la exportación de «{proceso.nombre}».")
@@ -146,13 +147,21 @@ def enviar(usuario, items, destinatarios_txt, asunto, mensaje):
         destinatarios=", ".join(destinatarios), asunto=msg.subject[:250],
         formato=formatos.pop() if len(formatos) == 1 else "mixto",
         filtros="\n".join(f"{d['archivo']}: {d['filtros']}" for d in detalles), adjuntos=", ".join(n for n, _, _ in adjuntos))
+    from auditoria.models import EventoAuditoria as EA
+    from auditoria.registro import enmascarar, registrar
+    aud = {"destinatarios": [enmascarar("email", d) for d in destinatarios],
+           "adjuntos": [n for n, _, _ in adjuntos], "bytes": total, "envio_id": registro.pk}
     try:
         msg.send(fail_silently=False)
     except Exception as e:  # noqa: BLE001 - se registra y se explica al usuario
         registro.ok, registro.error = False, str(e)[:500]
         registro.save(update_fields=["ok", "error"])
+        registrar(None, "exportaciones", "enviar_correo", usuario=usuario, municipio=municipio,
+                  objeto=items[0]["proceso"], resultado=EA.FALLIDO, detalle=aud, motivo=type(e).__name__)
         raise EnvioError("No se pudo enviar el correo. Revisa la configuración de Brevo "
                          "(remitente verificado e IP autorizada).") from e
+    registrar(None, "exportaciones", "enviar_correo", usuario=usuario, municipio=municipio,
+              objeto=items[0]["proceso"], detalle=aud)
     return {"destinatarios": destinatarios, "adjuntos": [n for n, _, _ in adjuntos], "remitente": remitente}
 
 

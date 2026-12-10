@@ -149,11 +149,21 @@ class ConfigCorreoView(SuperusuarioMixin, View):
 
     def post(self, request):
         from django.shortcuts import render
+        from django.forms.models import model_to_dict
+        from auditoria.models import EventoAuditoria as EA
+        from auditoria.registro import diff, registrar
         cfg = ConfiguracionEnvio.obtener()
+        antes = {k: str(v) for k, v in model_to_dict(cfg).items()}
+
+        def auditar(accion, obj):
+            despues = {k: str(v) for k, v in model_to_dict(obj).items()}
+            registrar(request, "configuracion", accion, tipo=EA.CAMBIO, objeto=obj,
+                      objeto_repr="Configuración del correo", cambios=diff(antes, despues))
         if request.POST.get("restablecer"):
             cfg.saludo, cfg.mensaje, cfg.despedida = "Cordial saludo,", MENSAJE_CORREO_DEFECTO, DESPEDIDA_CORREO_DEFECTO
             cfg.actualizado_por = request.user
             cfg.save()
+            auditar("restablecer_correo", cfg)
             messages.success(request, "Se restablecieron el saludo, el mensaje y la despedida originales.")
             return redirect("config_correo")
         form = ConfiguracionEnvioForm(request.POST, request.FILES, instance=cfg)
@@ -165,6 +175,7 @@ class ConfigCorreoView(SuperusuarioMixin, View):
             nueva.firma_imagen = ""
         nueva.actualizado_por = request.user
         nueva.save()
+        auditar("editar_correo", nueva)
         messages.success(request, "Configuración del correo guardada. Se usará en el próximo envío.")
         return redirect("config_correo")
 

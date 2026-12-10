@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Roles y permisos — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_centro' %}">Administración</a> &rsaquo; <span>Roles y permisos</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div><h1>Roles y permisos</h1><p>Cada rol es un grupo de Django con permisos de un catálogo controlado. Nadie concede permisos que no tiene.</p></div>
+  {% if "roles__crear" in p %}<a class="btn btn-primary" href="{% url 'admin_rol_nuevo' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nuevo rol</a>{% endif %}
+</div>
+{% include "administracion/_nav.html" %}
+<div class="adm-roles">
+  {% for r in roles %}
+  <a class="adm-rol{% if not r.activo %} is-off{% endif %}" href="{% url 'admin_rol' r.pk %}">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+      <b>{{ r.nombre }}</b>
+      <span class="d-flex gap-1">{% if r.protegido %}<span class="adm-chip adm-chip-lock" title="Protegido: sus permisos no se modifican"><i class="bi bi-lock" aria-hidden="true"></i> Protegido</span>{% elif r.sistema %}<span class="adm-chip">Sistema</span>{% else %}<span class="adm-chip">Personalizado</span>{% endif %}</span>
+    </div>
+    <p>{{ r.descripcion|default:"Sin descripción." }}</p>
+    <div class="adm-rol-pie"><span>{{ r.n_permisos }} permisos</span><span>{{ r.n_usuarios }} usuario{{ r.n_usuarios|pluralize }} activo{{ r.n_usuarios|pluralize }}</span><span>{{ r.get_alcance_display }}</span>{% if not r.activo %}<span>Inactivo</span>{% endif %}</div>
+  </a>
+  {% endfor %}
+</div>
+
+<h2 class="adm-h2">Comparación de roles</h2>
+<div class="adm-card"><div class="table-responsive adm-scroll">
+<table class="adm-table adm-cmp">
+  <thead><tr><th>Módulo</th><th>Acción</th>{% for r in roles %}<th class="text-center">{{ r.nombre }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for f in comparativa %}
+  <tr{% if f.nuevo %} class="adm-sep"{% endif %}><td class="small fw-semibold">{% if f.nuevo %}{{ f.modulo }}{% endif %}</td><td class="small">{{ f.accion }}</td>
+    {% for v in f.roles %}<td class="text-center">{% if v %}<i class="bi bi-check-lg adm-si" aria-label="Sí"></i>{% else %}<span class="adm-no" aria-label="No">·</span>{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

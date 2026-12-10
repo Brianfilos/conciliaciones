@@ -839,6 +839,14 @@ class CargueManualOpcionalTests(TestCase):
     """Cualquier municipio: aunque el proceso use GOBS, se puede seguir subiendo el archivo
     a mano (para el mismo día, sin esperar la sincronización de GOBS de 24h)."""
 
+    def setUp(self):
+        # Prueba independiente del entorno: simula que la bandera GOBS está activa (no conecta a GOBS).
+        # Antes dependía de GOBS_PG_ENABLED/GOBS_PG_HOST y fallaba al correr la suite con GOBS desactivado.
+        from unittest.mock import patch
+        parche = patch("etl.services.gobs_pg.habilitado", return_value=True)
+        parche.start()
+        self.addCleanup(parche.stop)
+
     def _proceso(self, codigo_municipio):
         from etl.models import InsumoDefinicion
         mun = Municipio.objects.create(codigo=codigo_municipio, nombre=f"Municipio {codigo_municipio}")
@@ -943,6 +951,14 @@ class FechaDesdeNoObligatoriaConArchivoManualTests(TestCase):
     aviso visible (el campo con el error volvía a quedar oculto). La fecha no se usa para
     nada cuando se sube un archivo: MotorETL._completar_desde_gobs prioriza el archivo
     sobre GOBS pase lo que pase."""
+
+    def setUp(self):
+        # Prueba independiente del entorno: simula que la bandera GOBS está activa (no conecta a GOBS).
+        # Antes dependía de GOBS_PG_ENABLED/GOBS_PG_HOST y fallaba al correr la suite con GOBS desactivado.
+        from unittest.mock import patch
+        parche = patch("etl.services.gobs_pg.habilitado", return_value=True)
+        parche.start()
+        self.addCleanup(parche.stop)
 
     def _proceso(self):
         from etl.models import InsumoDefinicion

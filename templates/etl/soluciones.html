@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Soluciones sugeridas — {{ proceso.nombre }}{% endblock %}
+{% block breadcrumb %}
+ &rsaquo; <a href="{% url 'dashboard' proceso.id %}">{{ proceso.nombre }}</a>
+ &rsaquo; <a href="{% url 'cuadre' proceso.id %}">Control de cuadre</a>
+ &rsaquo; <span>Soluciones sugeridas</span>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <a href="{% url 'cuadre' proceso.id %}" class="small text-decoration-none">&larr; Control de cuadre</a>
+    <h1 class="h4 fw-bold mb-1 mt-1">Soluciones sugeridas</h1>
+    <p class="text-muted small mb-0">Causas raíz agrupadas y homologación comparativa con La Estrella, Copacabana, Envigado y Sabaneta. Son propuestas: ninguna se aplica sin aprobación de {{ proceso.municipio.nombre }}.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-sm btn-primary" href="?simular=1" data-cargando="Simulando…"><i class="bi bi-play-circle me-1" aria-hidden="true"></i>{% if sim and not sim.error %}Actualizar simulación{% else %}Simular soluciones{% endif %}</a>
+    <a class="btn btn-sm btn-outline-success" href="?format=excel" data-cargando="Generando…"><i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>Descargar diagnóstico</a>
+  </div>
+</div>
+
+{% if messages %}{% for m in messages %}<div class="aviso-cuadre mb-3">{{ m }}</div>{% endfor %}{% endif %}
+
+{% for m in identicos %}
+<div class="causa-card mb-3" style="border-left-color:#9A6400">
+  <div class="small fw-bold" style="color:#7A5000">Hallazgo de parametrización</div>
+  La Codificación CIIU de {{ proceso.municipio.nombre }} es idéntica a la de {{ m.municipio }}: {{ m.iguales }} códigos con el mismo tipo y la misma tarifa. Conviene confirmar con Hacienda que es la codificación de {{ proceso.municipio.nombre }}.
+</div>
+{% endfor %}
+
+{% if sim.error %}<div class="aviso-cuadre mb-3">{{ sim.error }}</div>
+{% elif sim %}
+<div class="detalle-cifras mb-3">
+  <div><span>Simulación sobre la carga</span><strong>#{{ sim.fuente.pk }}</strong><small class="text-muted">{{ sim.radicados }} radicados · {{ sim.fuente.fecha_inicio|date:"d/m/Y H:i" }}</small></div>
+  {% if sim.combinada %}
+  <div><span>Cuadrados hoy en esa carga</span><strong class="cifra">{{ sim.combinada.cuadrados_antes }}</strong></div>
+  <div><span>Si se aprueban las candidatas</span><strong class="cifra">{{ sim.combinada.cuadrados_despues }}</strong><small class="text-muted">{{ sim.combinada.propuestas|join:" + " }}</small></div>
+  {% endif %}
+</div>
+{% else %}
+<p class="small text-muted">La simulación corre el procesador real en memoria sobre la última carga (unos 30 segundos). No guarda nada ni genera archivos SAIMYR.</p>
+{% endif %}
+
+<h2 class="h6 fw-bold mt-3 mb-2">Causas raíz</h2>
+<div class="card shadow-sm mb-4"><div class="table-responsive">
+<table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>Causa raíz</th><th>Origen</th><th class="text-end">Radicados</th><th class="text-end">Diferencia asociada</th><th>Propuesta</th><th>Simulación</th></tr></thead>
+  <tbody>
+  {% for g in grupos %}
+  <tr>
+    <td class="small fw-semibold">{{ g.titulo }}<div class="text-muted fw-normal">Ej.: {% for r in g.ejemplos|slice:":5" %}<a href="{% url 'cuadre_detalle' proceso.id r %}">{{ r }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div></td>
+    <td><span class="origen-badge">{{ g.origen }}</span></td>
+    <td class="text-end cifra">{{ g.n }}</td>
+    <td class="text-end cifra small">$ {{ g.valor|floatformat:"0g" }}</td>
+    <td class="small">{% if g.propuesta %}<a href="#p-{{ g.propuesta.id }}">{{ g.propuesta.id }}</a> <span class="conf-badge conf-{{ g.propuesta.confianza|lower }}">{{ g.confianza_txt }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+    <td class="small">{% for p in propuestas %}{% if g.propuesta and p.id == g.propuesta.id and p.r %}{% if p.r.afectados %}{{ p.r.cuadrados_despues }} de {{ p.r.afectados }} cuadrarían{% else %}<span class="text-muted">No están en la carga simulada</span>{% endif %}{% endif %}{% endfor %}</td>
+  </tr>
+  {% empty %}<tr><td colspan="6" class="text-muted small text-center py-3">No hay inconsistencias.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+<h2 class="h6 fw-bold mb-2">Propuestas</h2>
+<div class="row g-3 mb-4">
+{% for p in propuestas %}
+  <div class="col-lg-6" id="p-{{ p.id }}">
+    <div class="causa-card h-100">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+        <span class="font-monospace small text-muted">{{ p.id }}</span>
+        <strong>{{ p.titulo }}</strong>
+        <span class="conf-badge conf-{{ p.confianza|lower }}">{{ p.confianza_txt }}</span>
+      </div>
+      <p class="small mb-2">{{ p.sugerencia }}</p>
+      {% if p.r and not p.r.afectados %}<p class="small text-muted mb-2">Ningún radicado de la carga simulada tiene esta causa (los afectados vienen de cargas anteriores cuyos archivos ya no están en el servidor).</p>
+      {% elif p.r %}
+      <div class="sim-mini mb-2">
+        <div><span>Radicados</span><b>{{ p.r.afectados }}</b></div>
+        <div><span>Cuadrarían</span><b>{{ p.r.cuadrados_despues }}</b></div>
+        <div><span>Siguen pendientes</span><b>{{ p.r.siguen_pendientes }}</b></div>
+        <div><span>Diferencia resuelta</span><b>$ {{ p.r.valor_resuelto|floatformat:"0g" }}</b></div>
+      </div>
+      {% elif not p.sim %}<p class="small text-muted mb-2">No se puede simular: falta información de la fuente.</p>{% endif %}
+      <details class="small"><summary>Evidencia y validaciones</summary>
+        <ul class="mb-1 ps-3 mt-1">{% for e in p.evidencia %}<li>{{ e }}</li>{% endfor %}</ul>
+        {% if p.validaciones %}<div><strong>Validar:</strong> {{ p.validaciones|join:" " }}</div>{% endif %}
+        {% if p.riesgos %}<div><strong>Riesgo:</strong> {{ p.riesgos }}</div>{% endif %}
+      </details>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        {% if p.tipo == "ciiu" and puede_ciiu %}<a class="btn btn-sm btn-outline-primary" href="{% url 'cargar_ciiu' proceso.municipio.codigo %}?q={{ p.codigo }}"><i class="bi bi-list-check me-1" aria-hidden="true"></i>Abrir parametrización</a>{% endif %}
+        <form method="post" action="{% url 'cuadre_solicitar_validacion' proceso.id %}" class="m-0">{% csrf_token %}
+          <input type="hidden" name="propuesta" value="{{ p.id }}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="bi bi-send-check me-1" aria-hidden="true"></i>Solicitar validación</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+
+<h2 class="h6 fw-bold mb-2">Comparación CIIU entre municipios</h2>
+<div class="card shadow-sm mb-4"><div class="table-responsive">
+<table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>Código</th><th>Descripción declarada</th><th class="text-end">Radicados</th><th class="text-end">Impuesto</th><th>Tarifa declarada</th>{% for m, n in municipios %}<th>{{ n }}</th>{% endfor %}<th>Parecidos en {{ proceso.municipio.nombre }}</th><th>Propuesta</th><th>Confianza</th></tr></thead>
+  <tbody>
+  {% for f in ciiu %}
+  <tr>
+    <td class="font-monospace">{{ f.codigo }}</td>
+    <td class="small">{{ f.descripcion|default:"—"|truncatechars:70 }}</td>
+    <td class="text-end cifra">{{ f.radicados }}</td>
+    <td class="text-end cifra small">$ {{ f.valor|floatformat:"0g" }}</td>
+    <td class="small">{{ f.tarifas_declaradas }}</td>
+    {% for m, n in municipios %}<td class="small">{{ f.municipios|get_item:m }}</td>{% endfor %}
+    <td class="small">{{ f.similares_caldas }}</td>
+    <td class="small">{{ f.propuesta }}{% if f.concepto != "—" %} <span class="font-monospace text-muted">{{ f.concepto }}</span>{% endif %}</td>
+    <td class="small">{{ f.confianza }}</td>
+  </tr>
+  {% empty %}<tr><td colspan="13" class="text-muted small text-center py-3">No hay CIIU pendientes.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+<h2 class="h6 fw-bold mb-2">Tratamiento de renglones por municipio</h2>
+<div class="card shadow-sm mb-3"><div class="table-responsive">
+<table class="table table-sm mb-0 align-middle">
+  <thead><tr><th>Renglón</th><th>Significado</th><th>Signo</th><th>{{ proceso.municipio.nombre }}</th><th>La Estrella</th><th>Copacabana</th></tr></thead>
+  <tbody>
+  {% for x in renglones %}
+  <tr>
+    <td class="font-monospace">{{ x.k }}</td><td class="small">{{ x.significado }}</td><td>{{ x.signo }}</td>
+    <td class="small{% if 'Sin código' in x.caldas %} dif-pos{% endif %}">{{ x.caldas }}</td>
+    <td class="small">{{ x.estrella }}</td><td class="small">{{ x.copacabana }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+<p class="small text-muted">Envigado y Sabaneta no procesan Declare y Pague en CuadraICA; Sabaneta no tiene codificación CIIU cargada. Los códigos SAIMYR son propios de cada municipio: se compara el tratamiento, no se reutilizan códigos.</p>
+{% endblock %}

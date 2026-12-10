@@ -10,10 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preload" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"></noscript>
   <link rel="icon" type="image/png" href="{% static 'img/marca/favicon.png' %}">
-  <link rel="stylesheet" href="{% static 'css/gobs.css' %}">
+  <link rel="stylesheet" href="{% static 'css/gobs.css' %}{{ static_v }}">
   <style>*,*::before,*::after{box-sizing:border-box} body{margin:0} img{max-width:100%}</style>
 </head>
 <body class="pagina-login">
+{% if entorno_nombre %}<div class="entorno-franja" role="note"><strong>{{ entorno_nombre }}</strong>{% if entorno_fuente %} · {{ entorno_fuente }}{% endif %}</div>{% endif %}
 
 <div class="lg">
   <section class="lg-arte" aria-label="GOBS · Cuadra ICA">

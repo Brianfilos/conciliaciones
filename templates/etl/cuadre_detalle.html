@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Radicado {{ enc.consecutivo_cxc }} — Control de cuadre{% endblock %}
+{% block breadcrumb %}
+ &rsaquo; <a href="{% url 'dashboard' proceso.id %}">{{ proceso.nombre }}</a>
+ &rsaquo; <a href="{% url 'cuadre' proceso.id %}">Control de cuadre</a>
+ &rsaquo; <span>Radicado {{ enc.consecutivo_cxc }}</span>
+{% endblock %}
+
+{% block content %}
+{% with base_url=request.path %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <a href="{% url 'cuadre' proceso.id %}" class="small text-decoration-none">&larr; Control de cuadre</a>
+    <h1 class="h4 fw-bold mb-1 mt-1">Radicado {{ enc.consecutivo_cxc }}</h1>
+    <div class="d-flex flex-wrap gap-2 align-items-center small">
+      <span class="cuadre-badge cuadre-{{ estado|lower }}">{{ estados|get_item:estado }}</span>
+      <span class="text-muted">Estado de pago: {{ enc.estado_pago|default:"—" }}</span>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'cuadre_soluciones' proceso.id %}"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Soluciones sugeridas</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'dashboard' proceso.id %}?tab=detalle&q_consec={{ enc.consecutivo_cxc }}">Ver en el tablero</a>
+  </div>
+</div>
+
+{% if messages %}{% for m in messages %}<div class="aviso-cuadre mb-3" role="status">{{ m }}</div>{% endfor %}{% endif %}
+
+<div class="detalle-cifras mb-3">
+  <div><span>Esperado (declaración)</span><strong class="cifra">{% if c.esperado is not None %}{% if c.esperado < 0 %}−{% endif %}$ {{ c.esperado|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</strong></div>
+  <div><span>Conceptos generados</span><strong class="cifra">{% if c.procesado is not None %}{% if c.procesado < 0 %}−{% endif %}$ {{ c.procesado|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</strong></div>
+  <div><span>Diferencia</span><strong class="cifra {% if c.diferencia and c.diferencia > 0 %}dif-pos{% elif c.diferencia and c.diferencia < 0 %}dif-neg{% endif %}">{% if c.diferencia is not None %}{% if c.diferencia > 0 %}+{% elif c.diferencia < 0 %}−{% endif %}$ {{ c.diferencia|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</strong></div>
+  {% with p=causas.0 %}{% if p %}
+  <div class="det-origen"><span>Origen principal</span><strong>{{ p.origen_txt }}</strong><small>{{ p.accion|truncatechars:120 }}</small></div>
+  {% endif %}{% endwith %}
+</div>
+
+<nav class="aud-tabs det-tabs mb-3" role="tablist" aria-label="Secciones del radicado">
+  {% for k, n in tabs_det %}
+  <button type="button" class="aud-tab{% if tab == k %} active{% endif %}" data-bs-toggle="tab" data-bs-target="#t-{{ k }}" role="tab" aria-controls="t-{{ k }}" aria-selected="{% if tab == k %}true{% else %}false{% endif %}" data-tab="{{ k }}">{{ n }}</button>
+  {% endfor %}
+</nav>
+
+<div class="tab-content">
+
+<!-- Diagnóstico -->
+<section class="tab-pane fade{% if tab == 'diagnostico' %} show active{% endif %}" id="t-diagnostico" role="tabpanel">
+{% if simulacion %}
+<div class="sim-panel mb-3" id="simulacion">
+  <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-2">
+    <strong>Simulación{% if simulacion.p %}: {{ simulacion.p.titulo }}{% endif %}</strong>
+    <a class="small" href="{{ base_url }}?tab=diagnostico">Cerrar simulación</a>
+  </div>
+  {% if simulacion.error %}<p class="mb-0 small">{{ simulacion.error }}</p>{% else %}
+  <div class="sim-comparar">
+    <div><span>Resultado actual</span><b>{{ simulacion.estado_antes_txt }}</b><small>Diferencia {% if simulacion.b.diferencia is not None %}{% if simulacion.b.diferencia < 0 %}−{% elif simulacion.b.diferencia > 0 %}+{% endif %}$ {{ simulacion.b.diferencia|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</small></div>
+    <div><span>Conceptos que se generarían</span>{% for k, v in simulacion.cambios.items %}<b class="font-monospace">{{ k }} {% if v < 0 %}−{% endif %}$ {{ v|absoluto|floatformat:"0g" }}</b>{% empty %}<b>Ninguno</b>{% endfor %}</div>
+    <div class="{% if simulacion.d.estado == 'CUADRADO' %}sim-ok{% else %}sim-pend{% endif %}"><span>Resultado simulado</span><b>{{ simulacion.estado_txt }}</b><small>Diferencia restante {% if simulacion.d.diferencia is not None %}{% if simulacion.d.diferencia < 0 %}−{% elif simulacion.d.diferencia > 0 %}+{% endif %}$ {{ simulacion.d.diferencia|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</small></div>
+  </div>
+  {% if simulacion.otras %}<div class="small mt-2"><strong>Otras inconsistencias que seguirían pendientes:</strong><ul class="mb-0 ps-3">{% for m in simulacion.otras %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
+  <p class="small text-muted mb-0 mt-2">Simulación sobre la carga #{{ simulacion.fuente.pk }}: no se guardó nada, no cambió la parametrización y no genera archivo SAIMYR. Que cuadre no confirma la regla tributaria.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% for x in causas %}
+<article class="causa-card mb-2">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+    <span class="origen-badge origen-{{ x.origen|lower }}">{{ x.origen_txt }}</span>
+    <span class="small text-muted">Etapa: {{ x.etapa }}</span>
+    {% if x.campo %}<span class="small font-monospace text-muted">{{ x.campo }}</span>{% endif %}
+  </div>
+  <p class="mb-1">{{ x.causa }}</p>
+  <div class="accion-destacada"><strong>Acción recomendada:</strong> {{ x.accion }}</div>
+  {% if x.evidencia %}
+  <details class="small mt-1"><summary class="text-muted">Evidencia disponible ({{ x.evidencia|length }})</summary>
+    <ul class="mb-0 ps-3 mt-1">{% for e in x.evidencia %}<li>{{ e }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if x.propuesta %}
+  <div class="sugerencia mt-2">
+    <div class="small"><strong>Solución sugerida:</strong> {{ x.propuesta.titulo }} <span class="conf-badge conf-{{ x.propuesta.confianza|lower }}">{{ x.propuesta.confianza_txt }}</span></div>
+    <div class="small text-muted">{{ x.propuesta.sugerencia }}</div>
+  </div>
+  {% endif %}
+  <div class="d-flex flex-wrap gap-2 mt-2">
+    {% if x.propuesta and x.propuesta.sim %}<a class="btn btn-sm btn-outline-primary" href="{{ base_url }}?simular={{ x.propuesta.id }}&tab=diagnostico#simulacion" data-cargando="Simulando…">Simular corrección</a>{% endif %}
+    {% if x.propuesta %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'cuadre_soluciones' proceso.id %}#p-{{ x.propuesta.id }}">Comparar municipios</a>{% endif %}
+    {% if x.ciiu and puede_ciiu %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'cargar_ciiu' proceso.municipio.codigo %}?q={{ x.ciiu }}"><i class="bi bi-list-check me-1" aria-hidden="true"></i>Abrir Codificación CIIU filtrada por {{ x.ciiu }}</a>
+    {% endif %}
+    {% if x.origen == "PENDIENTE" %}<a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}?gobs=1&tab=gobs" data-cargando="Consultando…">Consultar declaración en GOBS</a>{% endif %}
+    {% if x.propuesta %}
+    <form method="post" action="{% url 'cuadre_solicitar_validacion' proceso.id %}" class="m-0">{% csrf_token %}
+      <input type="hidden" name="propuesta" value="{{ x.propuesta.id }}"><input type="hidden" name="volver" value="{{ base_url }}">
+      <button class="btn btn-sm btn-outline-secondary" type="submit">Solicitar validación</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if x.ciiu and not puede_ciiu %}<div class="small text-muted mt-1">La Codificación CIIU la carga el administrador del municipio.</div>{% endif %}
+</article>
+{% empty %}
+<p class="text-muted small">El radicado está cuadrado: no hay inconsistencias.</p>
+{% endfor %}
+{% if not con_traza %}
+<div class="aviso-cuadre mt-2">Este radicado se procesó antes de guardar el estado del dato en la fuente. Reprocesar Declare y Pague para ver si cada campo llegó nulo, vacío, en cero o diligenciado.</div>
+{% endif %}
+</section>
+
+<!-- Declaración en GOBS -->
+<section class="tab-pane fade{% if tab == 'gobs' %} show active{% endif %}" id="t-gobs" role="tabpanel">
+  <p class="small text-muted">Consulta de solo lectura a la vista de GOBS por número de radicado. No modifica GOBS.</p>
+  <a class="btn btn-sm btn-primary mb-3" href="{{ base_url }}?gobs=1&tab=gobs" data-cargando="Consultando…"><i class="bi bi-database me-1" aria-hidden="true"></i>Consultar declaración en GOBS</a>
+  {% if gobs %}
+  <div class="aviso-cuadre mb-3">{{ gobs.mensaje }}</div>
+  {% if gobs.disponible %}
+  <p class="small">Datos de GOBS al {{ gobs.datos_al|default:"—" }}. Vea la pestaña <strong>Comparación de fuentes</strong> para contrastarlos con lo procesado.</p>
+  {% endif %}
+  {% else %}
+  <p class="small text-muted mb-0">Sin consultar.</p>
+  {% endif %}
+</section>
+
+<!-- Comparación de fuentes -->
+<section class="tab-pane fade{% if tab == 'fuentes' %} show active{% endif %}" id="t-fuentes" role="tabpanel">
+  <div class="card shadow-sm"><div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th>Renglón</th><th>Llegó como</th><th class="text-end">Valor recibido</th><th>GOBS</th><th>Concepto SAIMYR</th></tr></thead>
+    <tbody>
+    {% for r in renglones %}
+    <tr{% if r.sin_codigo %} class="fila-alerta"{% endif %}>
+      <td><span class="font-monospace">{{ r.k }}</span> <span class="text-muted small">{{ r.desc }}</span></td>
+      <td><span class="dato-{{ r.estado|default:'na' }}">{{ r.estado_txt }}</span></td>
+      <td class="text-end cifra">{% if r.valor is not None %}{% if r.valor < 0 %}−{% endif %}$ {{ r.valor|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+      <td class="small">{% if gobs and gobs.disponible %}{% if r.gobs is not None %}$ {{ r.gobs|floatformat:"0g" }}{% else %}—{% endif %} <span class="text-muted">{{ r.gobs_estado }}</span>{% if not r.coincide %} <span class="dif-pos">difiere</span>{% endif %}{% else %}<span class="text-muted">Sin consultar</span>{% endif %}</td>
+      <td class="small">{{ r.homologa }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div></div>
+</section>
+
+<!-- Actividades económicas -->
+<section class="tab-pane fade{% if tab == 'actividades' %} show active{% endif %}" id="t-actividades" role="tabpanel">
+  <div class="card shadow-sm"><div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th>Código declarado</th><th class="text-end">Ingresos</th><th class="text-end">Tarifa</th><th class="text-end">Impuesto</th><th>Codificación CIIU</th><th>Concepto</th></tr></thead>
+    <tbody>
+    {% for a in actividades %}
+    <tr{% if not a.clasificacion %} class="fila-alerta"{% endif %}>
+      <td class="small">{{ a.fuente|default:"—"|truncatechars:80 }}</td>
+      <td class="text-end cifra small">{% if a.ingresos is not None and a.ingresos != "" %}$ {{ a.ingresos|floatformat:"0g" }}{% else %}—{% endif %}</td>
+      <td class="text-end small">{% if a.tarifa is not None and a.tarifa != "" %}{{ a.tarifa|floatformat:"-2" }} ‰{% else %}—{% endif %}</td>
+      <td class="text-end cifra small">{% if a.impuesto is not None %}$ {{ a.impuesto|floatformat:"0g" }}{% else %}—{% endif %}<div class="text-muted">{{ a.estado_txt }}</div></td>
+      <td class="small">{% if a.en_catalogo %}{{ a.tipo_catalogo|default:"sin tipo" }}{% else %}<span class="dif-pos">No está</span>{% endif %}</td>
+      <td class="small font-monospace">{{ a.concepto|default:"—" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="6" class="text-muted small">Sin actividades registradas para este radicado.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div></div>
+</section>
+
+<!-- Conceptos SAIMYR -->
+<section class="tab-pane fade{% if tab == 'conceptos' %} show active{% endif %}" id="t-conceptos" role="tabpanel">
+  <div class="card shadow-sm" style="max-width:640px"><table class="table table-sm mb-0">
+    <thead><tr><th>Concepto</th><th>Centro</th><th class="text-end">Valor</th></tr></thead>
+    <tbody>
+    {% for d in conceptos %}<tr><td class="font-monospace small">{{ d.codigo_concepto }}</td><td class="small">{{ d.centro_costo|default:"—" }}</td><td class="text-end cifra small">{% if d.valor_total < 0 %}−{% endif %}$ {{ d.valor_total|absoluto|floatformat:"0g" }}</td></tr>
+    {% empty %}<tr><td colspan="3" class="text-muted small">Ningún concepto generado.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="small text-muted mt-2">Lo que iría a SAIMYR si el radicado estuviera cuadrado.</p>
+</section>
+
+<!-- Historial y trazabilidad -->
+<section class="tab-pane fade{% if tab == 'historial' %} show active{% endif %}" id="t-historial" role="tabpanel">
+  {% if puede_reprocesar %}
+  <form method="post" action="{% url 'cuadre_reprocesar' proceso.id enc.consecutivo_cxc %}" class="mb-3"
+        data-confirmar="Se reprocesa solo el radicado {{ enc.consecutivo_cxc }} con la parametrización actual. Queda una ejecución nueva y el antes y después en Auditoría." data-confirmar-boton="Reprocesar" data-confirmar-tono="primario">
+    {% csrf_token %}
+    <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Reprocesar este radicado</button>
+    <span class="small text-muted ms-2">Úselo después de corregir la parametrización por los medios autorizados.</span>
+  </form>
+  {% endif %}
+
+  {% if hist.reprocesos %}
+  <h3 class="h6 fw-bold">Correcciones (antes y después)</h3>
+  {% for ev in hist.reprocesos %}
+  <div class="causa-card mb-2">
+    <div class="small text-muted mb-1">{{ ev.fecha|date:"d/m/Y H:i" }} · {{ ev.usuario.username|default:ev.usuario_texto }} · ejecución #{{ ev.ejecucion_id|default:"—" }}</div>
+    <div class="antes-despues">
+      <div><span>Antes</span><b>{{ estados|get_item:ev.detalle.antes.estado }}</b><small>Diferencia {{ ev.detalle.antes.diferencia|default_if_none:"—" }}</small>
+        <ul class="mb-0 ps-3 small">{% for k, v in ev.detalle.antes.conceptos.items %}<li class="font-monospace">{{ k }} {{ v|floatformat:"0g" }}</li>{% endfor %}</ul></div>
+      <div><span>Después</span><b>{{ estados|get_item:ev.detalle.despues.estado }}</b><small>Diferencia {{ ev.detalle.despues.diferencia|default_if_none:"—" }}</small>
+        <ul class="mb-0 ps-3 small">{% for k, v in ev.detalle.despues.conceptos.items %}<li class="font-monospace">{{ k }} {{ v|floatformat:"0g" }}</li>{% endfor %}</ul></div>
+    </div>
+    {% if ev.detalle.antes.motivos %}<div class="small mt-1"><strong>Causa inicial:</strong> {{ ev.detalle.antes.motivos|join:" · " }}</div>{% endif %}
+    {% for cx in ev.detalle.correcciones %}<div class="small"><strong>Corrección:</strong> {{ cx.accion }} {{ cx.objeto }} por {{ cx.usuario }} ({{ cx.fecha|slice:":10" }}) {{ cx.cambios|join:"; " }}</div>{% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <h3 class="h6 fw-bold mt-3">Ejecuciones que registraron inconsistencias</h3>
+  {% for ej, incs in hist.ejecuciones %}
+  <div class="small mb-1"><a href="{% url 'resultado_ejecucion' ej.pk %}">#{{ ej.pk }}</a> · {{ ej.fecha_inicio|date:"d/m/Y H:i" }} · {{ ej.usuario.username }}: {% for i in incs %}{{ i.get_categoria_display }}{% if i.campo %} ({{ i.campo }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+  {% empty %}<p class="small text-muted">Ninguna registrada (el historial empieza con el reporte de errores).</p>
+  {% endfor %}
+
+  {% if hist.otros %}
+  <h3 class="h6 fw-bold mt-3">Consultas y simulaciones</h3>
+  {% for ev in hist.otros %}<div class="small">{{ ev.fecha|date:"d/m/Y H:i" }} · {{ ev.usuario.username|default:ev.usuario_texto }} · {{ ev.accion|humano }}{% if ev.detalle.propuesta %} ({{ ev.detalle.propuesta }}){% endif %}</div>{% endfor %}
+  {% endif %}
+
+  <h3 class="h6 fw-bold mt-3">Trazabilidad del dato</h3>
+  <ol class="traza-etapas small mb-0">
+    <li><strong>Declaración original.</strong> No está en CuadraICA: se consulta en GOBS (pestaña «Declaración en GOBS»). Sin ella, nada se atribuye al contribuyente.</li>
+    <li><strong>Fuente entregada.</strong>
+      {% if ultima %}Última carga del proceso: #{{ ultima.pk }} del {{ ultima.fecha_inicio|date:"d/m/Y H:i" }}, origen {{ ultima.origen|default:"no registrado" }}.
+        {% for a in ultima.archivos %}<span class="text-muted">{{ a.nombre|default:a.campo }}{% if a.sha256 %} · sha256 {{ a.sha256|slice:":12" }}…{% endif %}{% if a.filas %} · {{ a.filas }} filas{% endif %}</span>{% if not forloop.last %}; {% endif %}{% endfor %}
+      {% else %}Sin ejecuciones registradas.{% endif %}</li>
+    <li><strong>Extraído</strong> (renglones y actividades, con el estado del dato tal como llegó).</li>
+    <li><strong>Transformado y homologado</strong> (conceptos SAIMYR generados).</li>
+    <li><strong>Conciliación</strong> (comparación con el renglón 40, o con −r34 si hay saldo a favor).</li>
+  </ol>
+</section>
+</div>
+{% endwith %}
+
+<script>
+/* Pestañas: guarda la pestaña activa en la URL (?tab=) para volver al mismo lugar. */
+document.querySelectorAll(".det-tabs [data-tab]").forEach(function (b) {
+  b.addEventListener("shown.bs.tab", function () {
+    var u = new URL(location.href); u.searchParams.set("tab", b.dataset.tab);
+    history.replaceState(null, "", u);
+  });
+});
+</script>
+{% endblock %}

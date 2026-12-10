@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Resultado — {{ e.proceso.nombre }}{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'ejecutar_proceso' e.proceso.id %}">{{ e.proceso.nombre }}</a> &rsaquo; <span>Resultado de la ejecución #{{ e.pk }}</span>{% endblock %}
+
+{% block content %}
+<div class="res-banner res-{{ est|lower }} mb-3" role="status">
+  <i class="bi {% if est == 'FALLIDO' %}bi-x-octagon{% elif est == 'COMPLETADO' %}bi-check2-circle{% elif est == 'SIN_NUEVOS' %}bi-dash-circle{% elif est == 'EN_CURSO' %}bi-hourglass-split{% else %}bi-exclamation-triangle{% endif %} res-icono" aria-hidden="true"></i>
+  <div class="flex-grow-1">
+    <div class="res-estado">{{ est_txt }}</div>
+    <h1 class="h5 fw-bold mb-1">{{ e.proceso.nombre }} <span class="text-muted fw-normal">· {{ e.proceso.municipio.nombre }}</span></h1>
+    {% if mensaje %}<p class="mb-1">{{ mensaje }}</p>{% endif %}
+    {% if accion %}<p class="mb-0 small"><strong>Acción recomendada:</strong> {{ accion }}</p>{% endif %}
+  </div>
+</div>
+
+<div class="res-acciones mb-3">
+  {% if cnt.errores %}
+  <a class="btn btn-sm btn-primary" href="{% url 'reporte_errores' e.pk %}"><i class="bi bi-file-earmark-arrow-down me-1" aria-hidden="true"></i>Descargar reporte de errores</a>
+  <a class="btn btn-sm btn-outline-primary" href="#detalle"><i class="bi bi-list-ul me-1" aria-hidden="true"></i>Ver detalle de errores</a>
+  {% endif %}
+  {% if est != 'FALLIDO' %}<a class="btn btn-sm btn-outline-primary" href="{% url 'dashboard' e.proceso.id %}"><i class="bi bi-table me-1" aria-hidden="true"></i>Ver en el tablero</a>{% endif %}
+  {% if con_cuadre and cnt.con_inconsistencias %}<a class="btn btn-sm btn-outline-primary" href="{% url 'cuadre' e.proceso.id %}"><i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Control de cuadre</a>{% endif %}
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'auditoria' %}?tab=errores&ejecucion={{ e.pk }}"><i class="bi bi-shield-check me-1" aria-hidden="true"></i>Consultar trazabilidad</a>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'ejecutar_proceso' e.proceso.id %}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Volver al proceso</a>
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'municipio_home' %}"><i class="bi bi-house me-1" aria-hidden="true"></i>Ir al inicio</a>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100"><div class="card-body">
+      <dl class="res-ficha mb-0">
+        <dt>Municipio</dt><dd>{{ e.proceso.municipio.nombre }}</dd>
+        <dt>Proceso</dt><dd>{{ e.proceso.nombre }}</dd>
+        <dt>Fecha y hora</dt><dd>{{ e.fecha_inicio|date:"d/m/Y H:i" }}{% if e.duracion_ms %} · {{ e.duracion_ms|div:1000|floatformat:1 }} s{% endif %}</dd>
+        <dt>Usuario responsable</dt><dd>{{ e.usuario.username }}{% if e.automatico %} <span class="text-muted">(automático)</span>{% endif %}</dd>
+        <dt>Fuente de información</dt><dd>{{ fuente }}</dd>
+        <dt>Identificador</dt><dd class="font-monospace small">#{{ e.pk }} · {{ e.uuid|default:"—" }}</dd>
+      </dl>
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="res-conteos">
+      <div><span>Recibidos</span><strong>{{ cnt.recibidos|default:"—" }}</strong></div>
+      <div><span>Procesados</span><strong>{{ cnt.procesados }}</strong></div>
+      <div><span>Nuevos</span><strong>{{ cnt.nuevos }}</strong></div>
+      <div title="Radicados que ya existían y se actualizaron: comportamiento esperado, no es un error"><span>Existentes actualizados</span><strong>{{ cnt.duplicados }}</strong></div>
+      <div class="{% if cnt.rechazados %}es-alerta{% endif %}"><span>Rechazados</span><strong>{{ cnt.rechazados }}</strong></div>
+      <div class="{% if cnt.errores %}es-alerta{% endif %}"><span>Errores e inconsistencias</span><strong>{{ cnt.errores }}</strong>{% if cnt.con_inconsistencias %}<small>{{ cnt.con_inconsistencias }} radicado{{ cnt.con_inconsistencias|pluralize }}</small>{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+{% if cats %}
+<h2 class="h6 fw-bold mb-2">Errores por tipo</h2>
+<div class="res-cats mb-3">
+  <a href="?#detalle" class="res-cat{% if not tipo %} is-active{% endif %}">Todos <b>{{ cnt.errores }}</b></a>
+  {% for c in cats %}
+  <a href="?tipo={{ c.categoria }}#detalle" class="res-cat{% if tipo == c.categoria %} is-active{% endif %}" title="{{ c.solucion }}">{{ c.nombre }} <b>{{ c.n }}</b></a>
+  {% endfor %}
+</div>
+
+<div class="card shadow-sm" id="detalle"><div class="table-responsive tabla-fija">
+<table class="table table-sm table-hover mb-0 align-middle">
+  <thead><tr><th>Radicado</th><th>Tipo de error</th><th>Campo</th><th class="text-end">Valor recibido</th><th class="text-end">Diferencia</th><th>Descripción</th><th>Origen</th><th>Acción recomendada</th></tr></thead>
+  <tbody>
+  {% for x in page_obj %}
+  <tr>
+    <td class="small">{% if x.radicado and con_cuadre %}<a href="{% url 'cuadre_detalle' e.proceso.id x.radicado %}">{{ x.radicado }}</a>{% else %}{{ x.radicado|default:"—" }}{% endif %}
+      {% if x.radicado in corregidas %}<div><span class="cuadre-badge cuadre-cuadrado">Corregido después</span></div>{% endif %}</td>
+    <td class="small"><span class="cuadre-badge {% if x.severidad == 'CRITICO' %}cuadre-error{% else %}cuadre-pendiente_validacion{% endif %}">{{ x.get_categoria_display }}</span></td>
+    <td class="small">{{ x.campo|default:"—" }}</td>
+    <td class="small text-end cifra">{% if x.valor_recibido is not None %}{% if x.valor_recibido < 0 %}−{% endif %}$ {{ x.valor_recibido|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+    <td class="small text-end cifra">{% if x.diferencia is not None %}{% if x.diferencia > 0 %}+{% elif x.diferencia < 0 %}−{% endif %}$ {{ x.diferencia|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+    <td class="small">{{ x.descripcion|truncatechars:160 }}</td>
+    <td class="small">{{ x.origen|default:"—" }}</td>
+    <td class="small">{{ x.accion|truncatechars:140 }}
+      {% if tecnico and x.detalle_tecnico %}<details class="mt-1"><summary class="text-muted">Detalle técnico (solo soporte)</summary><pre class="res-tecnico">{{ x.detalle_tecnico }}</pre></details>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% if page_obj.has_other_pages %}
+<nav class="mt-2" aria-label="Paginación"><ul class="pagination pagination-sm mb-0">
+  {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?tipo={{ tipo }}&page={{ page_obj.previous_page_number }}#detalle">Anterior</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+  {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?tipo={{ tipo }}&page={{ page_obj.next_page_number }}#detalle">Siguiente</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% elif est != 'EN_CURSO' %}
+<p class="text-muted small">La ejecución no registró errores ni inconsistencias.</p>
+{% endif %}
+{% endblock %}

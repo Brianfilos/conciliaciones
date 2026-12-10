@@ -59,7 +59,7 @@
     <div class="d-flex gap-2 align-items-center flex-wrap">
       <button class="btn btn-primary" type="submit">Guardar cambios</button>
       <button class="btn btn-outline-secondary" type="submit" name="restablecer" value="1"
-              onclick="return confirm('¿Volver al saludo, mensaje y despedida originales? La firma no se toca.');">Restablecer textos</button>
+              data-confirmar="¿Volver al saludo, mensaje y despedida originales? La firma no se toca." data-confirmar-boton="Restablecer" data-confirmar-tono="primario">Restablecer textos</button>
       <a href="{% url 'usuarios' %}" class="btn btn-link">Volver</a>
     </div>
     {% if cfg.actualizado %}<div class="cc-help mt-3">Última actualización: {{ cfg.actualizado|date:"d/m/Y H:i" }}{% if cfg.actualizado_por %} por {{ cfg.actualizado_por.username }}{% endif %}.</div>{% endif %}

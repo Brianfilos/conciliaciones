@@ -107,6 +107,7 @@ class Command(BaseCommand):
             except Exception as e:  # noqa: BLE001 - se registra y se sigue con el siguiente municipio
                 self.stderr.write(self.style.ERROR(f"{codigo}: {e}"))
                 _avisar_falla(codigo, str(e))
+                _registrar_descarga_fallida(municipio, bot_user, e)
                 continue
 
             nombre = f"sofinet_{codigo.lower()}_{hoy:%Y%m%d}.csv"
@@ -137,3 +138,20 @@ class Command(BaseCommand):
                     detalle = ("…\n" + log[-1500:]) if len(log) > 1500 else log
                     self.stderr.write(self.style.ERROR(f"{codigo} {proc_codigo}: ERROR — {detalle}"))
                     _avisar_falla(f"{codigo} {proc_codigo}", detalle)
+
+
+def _registrar_descarga_fallida(municipio, bot_user, exc):
+    """La descarga de SOFINET falló antes de procesar: no se crea ejecución ni se tocan datos
+    (contrato del comando). Queda un evento de error en Auditoría → Errores con mensaje
+    comprensible; el texto técnico va limpio de rutas y credenciales."""
+    from auditoria.registro import registrar
+    from etl.services import reporte_errores
+    try:
+        cat = reporte_errores.clasificar(exc)
+        registrar(None, "etl", "descarga_sofinet", tipo="ERROR", resultado="FALLIDO", origen="SISTEMA",
+                  usuario=bot_user, municipio=municipio, objeto_repr=f"SOFINET {municipio.codigo}",
+                  motivo=reporte_errores.MENSAJES[cat][0],
+                  detalle={"categoria": cat, "accion": reporte_errores.MENSAJES[cat][1],
+                           "tecnico": reporte_errores._limpiar(exc, 300)})
+    except Exception:  # noqa: BLE001 - el registro no debe tumbar el bot
+        pass

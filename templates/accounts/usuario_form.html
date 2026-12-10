@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load etl_extras %}
 {% block title %}{% if creando %}Nuevo usuario{% else %}Editar usuario{% endif %}{% endblock %}
 {% block breadcrumb %} &rsaquo; <a href="{% url 'usuarios' %}">Usuarios</a> &rsaquo; <span>{% if creando %}Nuevo{% else %}{{ u.username }}{% endif %}</span>{% endblock %}
 {% block extra_css %}
@@ -14,6 +15,16 @@
   .uf-rol b { display:block; font-size:.9rem; } .uf-rol span { font-size:.8rem; color:#64748b; }
   .uf-rol ul { margin:4px 0 0; padding-left:16px; font-size:.78rem; color:#64748b; }
   .uf-err { color:#b91c1c; font-size:.8rem; margin-top:4px; }
+  .uf-mun { display:flex; flex-wrap:wrap; gap:6px 14px; }
+  .uf-mun ul { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:6px 14px; }
+  .uf-chk { font-size:.85rem; display:flex; gap:6px; align-items:center; }
+  .uf-dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:.82rem; }
+  .uf-dl dt { color:#64748b; font-weight:500; } .uf-dl dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  .uf-list { list-style:none; padding:0; margin:0; font-size:.8rem; }
+  .uf-list li { display:flex; justify-content:space-between; gap:8px; border-top:1px solid #eef2f6; padding:4px 0; }
+  .uf-list span { color:#64748b; white-space:nowrap; }
+  .uf-ev { border-top:1px solid #eef2f6; padding:8px 0; font-size:.85rem; } .uf-ev:first-of-type { border-top:0; padding-top:0; }
+  .us-off-t { color:#991b1b; font-weight:600; font-size:.75rem; }
   @media (max-width: 860px) { .uf-wrap { grid-template-columns:minmax(0,1fr); } }
 </style>
 {% endblock %}
@@ -39,19 +50,21 @@
         <label class="uf-rol" for="{{ radio.id_for_label }}">
           {{ radio.tag }}
           <div>
-            {% if radio.data.value == 'ADMIN' %}
-              <b>Administrador</b><span>Todo lo del operador, más:</span>
-              <ul><li>Pestaña Admin: colores, CIIU y conceptos</li><li>Limpiar datos de un proceso</li><li>Pestañas Reportería y Analítica</li></ul>
-            {% elif radio.data.value == 'OPERADOR' %}
-              <b>Operador</b><span>Ejecuta procesos y consulta los datos de su municipio.</span>
-            {% else %}
-              <b>Analítico</b><span>Solo consulta: ve los datos pero no ejecuta procesos.</span>
-            {% endif %}
+            {% with r=form.asignables|get_item:radio.data.value %}
+              <b>{{ radio.choice_label }}</b>
+              <span>{% if r %}{{ r.descripcion }}{% if r.alcance == "GLOBAL" %} Alcance: todos los municipios.{% endif %}{% else %}Rol que usted no puede asignar: no se modifica.{% endif %}</span>
+            {% endwith %}
           </div>
         </label>
       {% endfor %}
     </div>
     {% for e in form.rol.errors %}<div class="uf-err">{{ e }}</div>{% endfor %}
+    <p class="small text-muted mt-2 mb-0">Los permisos de cada rol se ven en <a href="{% url 'admin_roles' %}">Roles y permisos</a>.</p>
+    <div class="mt-3"><label class="form-label small fw-semibold">{{ form.municipios_adicionales.label }}</label>
+      <div class="uf-mun">{% for c in form.municipios_adicionales %}<label class="uf-chk">{{ c.tag }} {{ c.choice_label }}</label>{% endfor %}</div>
+      <div class="small text-muted">Solo si trabaja en más de un municipio. El rol aplica en todos los marcados.</div>
+      {% for e in form.municipios_adicionales.errors %}<div class="uf-err">{{ e }}</div>{% endfor %}
+    </div>
     <div class="form-check form-switch mt-3">
       {{ form.is_active }}<label class="form-check-label small" for="{{ form.is_active.id_for_label }}">{{ form.is_active.label }}</label>
       {% for e in form.is_active.errors %}<div class="uf-err">{{ e }}</div>{% endfor %}
@@ -81,7 +94,7 @@
       <p class="small text-muted">Estado: {% if u.debe_cambiar_password %}<strong>debe elegir una contraseña nueva</strong> al ingresar{% else %}sin cambios pendientes{% endif %}.
         Último ingreso: {{ u.last_login|date:"d/m/Y H:i"|default:"nunca" }}.</p>
       <form method="post" action="{% url 'usuario_accion' u.pk %}" class="mb-3"
-            onsubmit="return confirm('¿Enviar una contraseña temporal a {{ u.email }}?');">
+            data-confirmar="¿Enviar una contraseña temporal a {{ u.email }}?" data-confirmar-boton="Enviar" data-confirmar-tono="primario">
         {% csrf_token %}<input type="hidden" name="accion" value="temporal"><input type="hidden" name="volver" value="editar">
         <button class="btn btn-outline-primary w-100"><i class="bi bi-envelope me-1"></i>Enviar contraseña temporal por correo</button>
       </form>
@@ -97,7 +110,8 @@
     </div>
     <div class="uf-card">
       <h2>Acceso</h2>
-      <form method="post" action="{% url 'usuario_accion' u.pk %}">
+      <form method="post" action="{% url 'usuario_accion' u.pk %}"
+            {% if u.is_active %}data-confirmar="¿Desactivar a {{ u.username }}? No podrá ingresar y se cierran sus sesiones. Su historial se conserva." data-confirmar-boton="Desactivar"{% endif %}>
         {% csrf_token %}<input type="hidden" name="volver" value="editar">
         {% if u.is_active %}
           <input type="hidden" name="accion" value="desactivar">
@@ -108,6 +122,35 @@
           <button class="btn btn-outline-success w-100">Activar usuario</button>
         {% endif %}
       </form>
+      <dl class="uf-dl mt-3 mb-0">
+        <dt>Último ingreso</dt><dd>{{ u.last_login|date:"d/m/Y H:i"|default:"nunca" }}</dd>
+        <dt>Última actividad</dt><dd>{{ ultima_actividad|date:"d/m/Y H:i"|default:"sin registro" }}</dd>
+        <dt>Sesiones abiertas</dt><dd>{{ sesiones_abiertas|length }}</dd>
+        <dt>Intentos fallidos (30 días)</dt><dd>{{ intentos|length }}</dd>
+      </dl>
+      {% if sesiones_abiertas %}
+      <ul class="uf-list mt-2">{% for se in sesiones_abiertas %}<li>{{ se.navegador|default:"Navegador" }} · {{ se.dispositivo }} · {{ se.ip|default:"" }}<span>activa {{ se.ultima_actividad|date:"d/m/Y H:i" }}</span></li>{% endfor %}</ul>
+      {% endif %}
+      <form method="post" action="{% url 'usuario_accion' u.pk %}" class="mt-2"
+            data-confirmar="Se cierran todas las sesiones de {{ u.username }} en todos sus navegadores. Deberá ingresar de nuevo." data-confirmar-boton="Revocar sesiones">
+        {% csrf_token %}<input type="hidden" name="accion" value="revocar_sesiones"><input type="hidden" name="volver" value="editar">
+        <button class="btn btn-outline-secondary w-100"><i class="bi bi-door-closed me-1" aria-hidden="true"></i>Revocar sesiones activas</button>
+      </form>
+      {% if intentos %}
+      <details class="mt-2"><summary class="small fw-semibold">Intentos fallidos</summary>
+        <ul class="uf-list mt-1">{% for i in intentos %}<li>{{ i.fecha|date:"d/m/Y H:i" }}<span>{{ i.ip|default:"" }}</span></li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+    </div>
+    <div class="uf-card">
+      <h2>Historial de cambios</h2>
+      {% for ev in historial %}
+      <div class="uf-ev">
+        <div><b>{{ ev.accion|humano }}</b> <span class="text-muted">{{ ev.fecha|date:"d/m/Y H:i" }} · {{ ev.usuario.username|default:ev.usuario_texto|default:"sistema" }}</span>{% if ev.resultado != "OK" %} <span class="us-off-t">{{ ev.get_resultado_display }}</span>{% endif %}</div>
+        {% for c in ev.cambios %}<div class="small">{{ c.campo }}: <s class="text-muted">{{ c.antes|default:"—" }}</s> → {{ c.despues|default:"—" }}</div>{% endfor %}
+        {% if ev.motivo %}<div class="small text-muted">{{ ev.motivo }}</div>{% endif %}
+      </div>
+      {% empty %}<p class="small text-muted mb-0">Sin cambios registrados.</p>{% endfor %}
     </div>
   </div>
   {% endif %}

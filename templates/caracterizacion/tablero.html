@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Caracterización empresarial{% endblock %}
+{% block breadcrumb %} &rsaquo; <span>Caracterización empresarial</span>{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reporteria.css' %}{{ static_v }}">
+<link rel="stylesheet" href="{% static 'css/caracterizacion.css' %}{{ static_v }}">
+{% endblock %}
+
+{% block content %}
+<div class="rp car" id="car"
+     data-url="{% url 'caracterizacion_datos' %}"
+     data-detalle="{% if puede.detalle %}{% url 'caracterizacion_detalle' %}{% endif %}"
+     data-exportar="{% url 'caracterizacion_exportar' %}"
+     data-municipio="{{ municipio_actual.codigo }}">
+
+  <div class="rp-head">
+    <div>
+      <h1 class="rp-title">Caracterización empresarial</h1>
+      <p class="rp-sub">{{ municipio_actual.nombre|default:"" }}
+        {% if corte %}<span>Corte {{ corte.fecha_corte|date:"d/m/Y" }}{% if corte.datos_al %} · datos de GOBS al {{ corte.datos_al|date:"d/m/Y H:i" }}{% endif %} · actualizado {{ corte.creado|date:"d/m/Y H:i" }}</span>{% endif %}
+      </p>
+    </div>
+    <div class="rp-head-actions">
+      {% if municipios %}
+      <select class="rp-select" id="car-municipio" aria-label="Municipio">
+        {% for m in municipios %}<option value="{{ m.codigo }}" {% if m.codigo == municipio_actual.codigo %}selected{% endif %}>{{ m.nombre }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <nav class="rp-tabs" aria-label="Caracterización">
+        <a class="on" href="{% url 'caracterizacion' %}" aria-current="page">Tablero</a>
+        {% if puede.detalle %}<a href="{% url 'caracterizacion_clasificaciones' %}">Clasificación comercial</a>{% endif %}
+        <a href="{% url 'caracterizacion_metodologia' %}">Metodología</a>
+      </nav>
+      {% if puede.ejecutar and tiene_fuente %}
+      <form method="post" action="{% url 'caracterizacion_actualizar' %}?municipio={{ municipio_actual.codigo|urlencode }}" class="m-0">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-outline-primary" data-confirmar="Se leerá el registro tributario de GOBS (solo lectura) y se creará un corte nuevo. ¿Continuar?" data-confirmar-boton="Actualizar" data-confirmar-tono="primario">
+          <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Actualizar desde GOBS
+        </button>
+      </form>
+      {% endif %}
+      {% if puede.exportar and corte %}
+      <a class="btn btn-sm btn-primary" id="car-exportar" href="{% url 'caracterizacion_exportar' %}">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Exportar a Excel
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if corte and corte.fuente == "SINTETICO" %}
+  <div class="alert alert-warning py-2 small" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+    Datos <strong>sintéticos de demostración</strong>: no corresponden a contribuyentes reales.</div>
+  {% endif %}
+  {% if ultimo_intento and ultimo_intento.estado == "ERROR" %}
+  <div class="alert alert-danger py-2 small" role="alert">La última actualización ({{ ultimo_intento.creado|date:"d/m/Y H:i" }}) falló: {{ ultimo_intento.error }}{% if corte %} Se muestra el corte anterior.{% endif %}</div>
+  {% elif ultimo_intento and ultimo_intento.estado == "EJECUTANDO" %}
+  <div class="alert alert-info py-2 small" role="status">Hay una actualización en curso. Recargue en unos minutos.</div>
+  {% endif %}
+
+  {% if not municipio_actual %}
+    <div class="rp-empty">No hay un municipio asignado a su usuario.</div>
+  {% elif not corte %}
+    <div class="car-vacio">
+      <i class="bi bi-buildings" aria-hidden="true"></i>
+      <h2>Aún no hay un corte de caracterización para {{ municipio_actual.nombre }}</h2>
+      {% if not tiene_fuente %}
+        <p>Este municipio no tiene configurada una fuente de registro tributario en GOBS.</p>
+      {% elif puede.ejecutar %}
+        <p>Use «Actualizar desde GOBS» para construir el primer corte. La lectura es de solo lectura y no modifica GOBS.</p>
+      {% else %}
+        <p>Solicite a un administrador del municipio que construya el primer corte.</p>
+      {% endif %}
+    </div>
+  {% else %}
+
+  <section class="car-preguntas" aria-label="Preguntas que responde este tablero">
+    {% for clave, p in preguntas %}<span class="car-pregunta">{{ forloop.counter }}. {{ p }}</span>{% endfor %}
+  </section>
+
+  <div class="rp-filters car-controles" role="group" aria-label="Unidad de análisis">
+    <div class="rp-fgroup"><span class="rp-flabel" id="lbl-unidad">Contar</span><div class="rp-seg" id="car-unidad" aria-labelledby="lbl-unidad"></div></div>
+    <div class="rp-fgroup"><span class="rp-flabel" id="lbl-alcance">Actividad</span><div class="rp-seg" id="car-alcance" aria-labelledby="lbl-alcance"></div></div>
+    <span class="rp-spacer"></span>
+    {% if puede.detalle %}
+    <div class="car-buscar"><i class="bi bi-search" aria-hidden="true"></i>
+      <input id="car-q" type="search" placeholder="Buscar nombre o documento" aria-label="Buscar nombre o documento" maxlength="60">
+    </div>
+    {% endif %}
+  </div>
+  <div class="rp-filters" id="car-filtros" role="group" aria-label="Filtros"></div>
+
+  <section aria-labelledby="car-kpi-t">
+    <h2 class="visually-hidden" id="car-kpi-t">Indicadores principales</h2>
+    <div class="car-kpis" id="car-kpis"></div>
+  </section>
+
+  <div class="rp-grid" id="car-grid">
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h">
+        <div><h2 id="t-actividad">Por actividad económica</h2><p class="rp-hint" id="h-actividad">Diez actividades con más unidades. Haga clic en una barra para filtrar.</p></div>
+        <div class="rp-card-tools"><button type="button" class="rp-btn" id="b-actividad-tabla" aria-pressed="false">Ver todas en tabla</button></div>
+      </header>
+      <div class="rp-body" id="g-actividad"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Por sector económico (sección CIIU)</h2><p class="rp-hint">Según la actividad principal.</p></div></header>
+      <div class="rp-body" id="g-seccion"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Por estado en el registro</h2><p class="rp-hint">Estimado con el último trámite del RIT.</p></div></header>
+      <div class="rp-body" id="g-estado"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Establecimientos gastronómicos</h2><p class="rp-hint">Catálogo CIIU de reportería (pendiente de validación municipal).</p></div></header>
+      <div class="rp-body" id="g-gastro"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Segmentación empresarial estimada según ingresos declarados en ICA</h2><p class="rp-hint">Contribuyentes activos. Rangos del Decreto 957 de 2019 aplicados al renglón 8 del ICA (incluye ingresos extraordinarios): no es tamaño oficial.</p></div></header>
+      <div class="rp-body" id="g-tamano"></div>
+      <div class="rp-body" id="g-tamano-sector"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Grandes superficies, cadenas y gran formato</h2><p class="rp-hint">Confirmadas por un usuario autorizado y candidatos pendientes de validación.</p></div></header>
+      <div class="rp-body" id="g-comercial"></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Registros por año de inicio de actividad</h2><p class="rp-hint">Fecha de inicio informada en el registro. No es la evolución del número de establecimientos.</p></div></header>
+      <div class="rp-body" id="g-inicio"></div>
+    </article>
+
+    {% if puede.detalle %}
+    <article class="rp-card rp-wide" id="card-explorador">
+      <header class="rp-card-h">
+        <div><h2>Explorador de registros</h2><p class="rp-hint" id="exp-hint">Registros que componen los indicadores, con los filtros actuales.{% if not puede.sensibles %} Documento enmascarado: su rol no incluye datos sensibles.{% endif %}</p></div>
+        <div class="rp-card-tools">
+          <details class="rp-explore car-columnas">
+            <summary class="rp-btn" role="button">Columnas</summary>
+            <div class="rp-explore-menu" id="exp-columnas"></div>
+          </details>
+        </div>
+      </header>
+      <div class="car-tabla-scroll" id="exp-cuerpo" tabindex="0" aria-label="Tabla de registros (desplazable)"></div>
+      <nav class="car-paginas" id="exp-paginas" aria-label="Paginación"></nav>
+    </article>
+    {% endif %}
+
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><div><h2>Calidad de la información</h2><p class="rp-hint">Qué tan completa está la fuente y qué se excluyó. Ningún registro de origen se modifica.</p></div></header>
+      <div class="rp-body car-calidad" id="g-calidad"></div>
+    </article>
+  </div>
+
+  <div class="rp-tip" id="car-tip" role="tooltip" hidden></div>
+  {{ datos|json_script:"car-datos" }}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if corte %}<script src="{% static 'js/caracterizacion.js' %}{{ static_v }}"></script>{% endif %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% with n=request.resolver_match.url_name %}
+<nav class="adm-nav" aria-label="Secciones de administración">
+  <a href="{% url 'admin_centro' %}" class="{% if n == 'admin_centro' %}is-active{% endif %}"><i class="bi bi-grid-1x2" aria-hidden="true"></i>Resumen</a>
+  <a href="{% url 'admin_municipios' %}" class="{% if n == 'admin_municipios' or n == 'admin_municipio_form' or n == 'admin_municipio_nuevo' %}is-active{% endif %}"><i class="bi bi-geo-alt" aria-hidden="true"></i>Municipios</a>
+  <a href="{% url 'usuarios' %}"><i class="bi bi-people" aria-hidden="true"></i>Usuarios</a>
+  <a href="{% url 'admin_roles' %}" class="{% if n == 'admin_roles' or n == 'admin_rol' or n == 'admin_rol_nuevo' %}is-active{% endif %}"><i class="bi bi-ui-checks-grid" aria-hidden="true"></i>Roles y permisos</a>
+  <a href="{% url 'admin_homologaciones' %}" class="{% if n == 'admin_homologaciones' or n == 'admin_homologacion' %}is-active{% endif %}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>Homologaciones</a>
+  <a href="{% url 'admin_comparar' %}" class="{% if n == 'admin_comparar' %}is-active{% endif %}"><i class="bi bi-layout-split" aria-hidden="true"></i>Comparar municipios</a>
+  <a href="{% url 'auditoria' %}"><i class="bi bi-shield-check" aria-hidden="true"></i>Auditoría</a>
+</nav>
+{% endwith %}

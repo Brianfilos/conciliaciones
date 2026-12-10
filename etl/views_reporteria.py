@@ -12,14 +12,24 @@ from .models import Proceso
 from .services import export_completo, reporteria, unicos
 
 
+def _seleccionables(u):
+    """Municipios que el usuario puede consultar (todos para el Superadministrador)."""
+    from accounts.middleware import municipios_seleccionables
+    return municipios_seleccionables(u)
+
+
 def _municipio(request):
-    """Municipio a mostrar: el del usuario; un superusuario puede elegir con ?municipio=."""
+    """Municipio a mostrar: ?municipio= si está autorizado, si no el activo del selector;
+    "Todos" (Superadministrador) muestra el primero. Nunca uno no autorizado."""
+    from accounts import permisos
     u = request.user
-    if u.is_superuser or u.municipio_id is None:
-        activos = Municipio.objects.filter(activo=True).order_by("orden", "nombre")
-        return (activos.filter(codigo=request.GET.get("municipio", "")).first()
-                or u.municipio or activos.first())
-    return u.municipio
+    qs = _seleccionables(u)
+    elegido = qs.filter(codigo=request.GET.get("municipio", "")).first()
+    if elegido:
+        return elegido
+    if u.municipio_id:
+        return u.municipio
+    return qs.first() if permisos.es_superadmin(u) else None
 
 
 def _filtros(request):
@@ -53,9 +63,9 @@ class ReporteriaView(View):
             return render(request, "etl/reporteria.html", {"datos": None, "municipios": []})
         datos = reporteria.calcular(municipio, _filtros(request))
         municipios = []
-        if request.user.is_superuser or request.user.municipio_id is None:
-            municipios = list(Municipio.objects.filter(activo=True).order_by("orden", "nombre")
-                              .values("codigo", "nombre"))
+        seleccionables = _seleccionables(request.user)
+        if seleccionables.count() > 1:
+            municipios = list(seleccionables.values("codigo", "nombre"))
         return render(request, "etl/reporteria.html", {
             "datos": datos, "municipios": municipios, "municipio_actual": municipio,
         })

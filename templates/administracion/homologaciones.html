@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Homologaciones — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_centro' %}">Administración</a> &rsaquo; <span>Homologaciones</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div><h1>Centro de homologación tributaria</h1>
+    <p>Solicitudes que nacen en Soluciones sugeridas o en el detalle del radicado. Se aprueban con evidencia, se aplican a la parametrización y se reprocesan los radicados afectados. Nada se aplica solo.</p></div>
+  <div class="d-flex gap-2 flex-wrap">
+    {% for pr in procesos %}<a class="btn btn-outline-secondary" href="{% url 'cuadre_soluciones' pr.id %}"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Soluciones · {{ pr.municipio.nombre }}</a>{% endfor %}
+    <a class="btn btn-outline-secondary" href="{% url 'admin_comparar' %}"><i class="bi bi-layout-split me-1" aria-hidden="true"></i>Comparar municipios</a>
+  </div>
+</div>
+{% include "administracion/_nav.html" %}
+
+<div class="adm-filtros" role="tablist" aria-label="Estado">
+  <a href="?estado=abiertas&tipo={{ tipo }}" class="adm-pill{% if estado == 'abiertas' %} is-active{% endif %}">Por decidir o aplicar <b>{{ abiertas }}</b></a>
+  {% for k, n in estados %}<a href="?estado={{ k }}&tipo={{ tipo }}" class="adm-pill{% if estado == k %} is-active{% endif %}">{{ n }} <b>{{ conteo|get_item:k|default:0 }}</b></a>{% endfor %}
+  <a href="?estado=todas&tipo={{ tipo }}" class="adm-pill{% if estado == 'todas' %} is-active{% endif %}">Todas</a>
+  <span class="ms-auto"></span>
+  <a href="?estado={{ estado }}" class="adm-pill{% if not tipo %} is-active{% endif %}">Todo tipo</a>
+  {% for k, n in tipos %}<a href="?estado={{ estado }}&tipo={{ k }}" class="adm-pill{% if tipo == k %} is-active{% endif %}">{{ n }}</a>{% endfor %}
+</div>
+
+<div class="adm-card"><div class="table-responsive">
+<table class="adm-table">
+  <thead><tr><th>#</th><th>Propuesta</th><th>Municipio</th><th>Confianza</th><th>Estado</th><th>Solicitó</th><th>Decidió</th><th></th></tr></thead>
+  <tbody>
+  {% for h in lista %}
+  <tr>
+    <td class="cifra text-muted">{{ h.pk }}</td>
+    <td><b>{{ h.titulo }}</b><div class="small text-muted">{{ h.get_tipo_display }} · {{ h.objeto }}</div></td>
+    <td>{{ h.municipio.nombre }}</td>
+    <td><span class="conf-badge conf-{{ h.confianza|lower }}">{{ h.confianza|humano }}</span></td>
+    <td><span class="adm-estado adm-h-{{ h.estado|lower }}">{{ h.get_estado_display }}</span></td>
+    <td class="small">{{ h.solicitado_por.username }}<div class="text-muted">{{ h.solicitado_en|date:"d/m/Y H:i" }}</div></td>
+    <td class="small">{% if h.decidido_por %}{{ h.decidido_por.username }}<div class="text-muted">{{ h.decidido_en|date:"d/m/Y H:i" }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+    <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'admin_homologacion' h.pk %}">Revisar</a></td>
+  </tr>
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-5">No hay homologaciones en este estado. Se solicitan desde Soluciones sugeridas con «Solicitar validación».</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

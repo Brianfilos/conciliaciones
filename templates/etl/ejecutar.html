@@ -16,7 +16,8 @@
         <div class="alert alert-light border small mb-3">
           <strong>Última ejecución:</strong> {{ ultima.fecha_inicio|date:"d/m/Y H:i" }}
           &nbsp;|&nbsp; <span class="badge {% if ultima.estado == 'COMPLETADO' %}bg-success{% elif ultima.estado == 'ERROR' %}bg-danger{% else %}bg-secondary{% endif %}">{{ ultima.estado }}</span>
-          &nbsp;|&nbsp; {{ ultima.registros_nuevos }} nuevos, {{ ultima.registros_duplicados }} duplicados
+          &nbsp;|&nbsp; {{ ultima.registros_nuevos }} nuevos, {{ ultima.registros_duplicados }} existentes actualizados
+          &nbsp;|&nbsp; <a href="{% url 'resultado_ejecucion' ultima.pk %}">Ver resultado</a>
         </div>
         {% endif %}
 
@@ -97,7 +98,7 @@
             {% endif %}
           </p>
           <form method="post" action="{% url 'limpiar_proceso' proceso.id %}" id="form-limpiar"
-                onsubmit="return confirm('¿Seguro que deseas borrar TODOS los datos de «{{ proceso.nombre }}»? Esta acción no se puede deshacer.');">
+                data-confirmar="Se borrarán TODOS los encabezados, conceptos y ejecuciones de «{{ proceso.nombre }}». Esta acción no se puede deshacer; queda registrada en Auditoría." data-confirmar-boton="Borrar todo" data-confirmar-escribir="BORRAR">
             {% csrf_token %}
             <button type="submit" class="btn btn-outline-danger btn-sm">
               <i class="bi bi-trash me-1"></i>Limpiar todos los datos

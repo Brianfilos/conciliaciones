@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}{% if rol %}{{ rol.nombre }}{% else %}Nuevo rol{% endif %} — Roles{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_roles' %}">Roles y permisos</a> &rsaquo; <span>{% if rol %}{{ rol.nombre }}{% else %}Nuevo{% endif %}</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div>
+    <h1>{% if rol %}{{ rol.nombre }}{% else %}Nuevo rol{% endif %}</h1>
+    <p>{% if rol.protegido %}Rol protegido: tiene todo el catálogo y no se modifica, para no perder el acceso administrativo.
+       {% elif rol.sistema %}Rol del sistema: se pueden ajustar sus permisos, no eliminarlo.
+       {% else %}Marque los permisos por módulo y acción. Las casillas grises son permisos que usted no tiene: no puede concederlos.{% endif %}</p>
+  </div>
+</div>
+{% include "administracion/_nav.html" %}
+
+<form method="post" class="adm-rol-form" novalidate
+      {% if rol %}data-confirmar="Los cambios aplican de inmediato a los {{ usuarios|length }} usuario(s) con este rol." data-confirmar-boton="Guardar permisos" data-confirmar-tono="primario"{% endif %}>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger small">{% for e in form.non_field_errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+  <div class="adm-card adm-form mb-3">
+    <div class="row g-3">
+      {% if not rol %}<div class="col-md-3"><label class="form-label small fw-semibold" for="id_codigo">Código</label><input id="id_codigo" name="codigo" class="form-control" value="{{ form.codigo.value|default:'' }}" placeholder="ANALISTA_SENIOR" maxlength="20" {% if not editable %}disabled{% endif %}>{% for e in form.codigo.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>{% endif %}
+      <div class="col-md-{% if rol %}5{% else %}4{% endif %}"><label class="form-label small fw-semibold" for="id_nombre">Nombre</label><input id="id_nombre" name="nombre" class="form-control" value="{{ form.nombre.value|default:'' }}" maxlength="80" {% if not editable %}disabled{% endif %}>{% for e in form.nombre.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>
+      <div class="col-md-3"><label class="form-label small fw-semibold" for="id_alcance">Alcance</label>
+        <select id="id_alcance" name="alcance" class="form-select" {% if not editable or rol.sistema %}disabled{% endif %}>
+          <option value="MUNICIPAL" {% if form.alcance.value == "MUNICIPAL" %}selected{% endif %}>Municipios asignados</option>
+          <option value="GLOBAL" {% if form.alcance.value == "GLOBAL" %}selected{% endif %}>Todos los municipios</option>
+        </select>{% if rol.sistema %}<input type="hidden" name="alcance" value="{{ rol.alcance }}">{% endif %}
+        {% for e in form.alcance.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>
+      <div class="col-md-2 d-flex align-items-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="id_activo" name="activo" {% if form.activo.value %}checked{% endif %} {% if not editable %}disabled{% endif %}><label class="form-check-label small" for="id_activo">Activo</label></div>{% for e in form.activo.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>
+      <div class="col-12"><label class="form-label small fw-semibold" for="id_descripcion">Descripción</label><textarea id="id_descripcion" name="descripcion" class="form-control" rows="2" maxlength="300" {% if not editable %}disabled{% endif %}>{{ form.descripcion.value|default:'' }}</textarea></div>
+      {% if plantillas %}<div class="col-12 small">Partir de un rol existente:
+        {% for t in plantillas %}<a class="adm-chip" href="?base={{ t.pk }}">{{ t.nombre }}</a>{% endfor %}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="adm-card">
+    <div class="adm-matriz-head">
+      <b>Matriz de permisos</b>
+      <span class="small text-muted"><span id="n-permisos">0</span> seleccionados · <i class="bi bi-globe2" aria-hidden="true"></i> solo roles globales</span>
+    </div>
+    <div class="table-responsive">
+    <table class="adm-matriz" aria-label="Permisos por módulo y acción">
+      <thead><tr><th scope="col">Módulo</th>{% for k, n in acciones.items %}<th scope="col">{% if editable %}<button type="button" class="adm-col" data-col="{{ forloop.counter }}" title="Marcar o desmarcar la columna">{{ n }}</button>{% else %}{{ n }}{% endif %}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for f in matriz %}
+      <tr>
+        <th scope="row">{% if editable %}<button type="button" class="adm-fila" title="Marcar o desmarcar el módulo">{{ f.nombre }}</button>{% else %}{{ f.nombre }}{% endif %}</th>
+        {% for c in f.celdas %}
+        <td>{% if c %}<label class="adm-celda{% if c.bloqueado %} is-bloq{% endif %}" title="{{ f.nombre }} · {{ c.accion }}{% if c.global %} (solo rol global){% endif %}{% if c.bloqueado %} · usted no tiene este permiso{% endif %}">
+          <input type="checkbox" name="p" value="{{ c.codename }}" {% if c.activo %}checked{% endif %} {% if not editable or c.bloqueado %}disabled{% endif %} data-global="{{ c.global|yesno:'1,0' }}">
+          <span aria-hidden="true"></span>{% if c.global %}<i class="bi bi-globe2" aria-hidden="true"></i>{% endif %}
+          {% if c.activo and c.bloqueado %}<input type="hidden" name="p" value="{{ c.codename }}">{% endif %}
+        </label>{% else %}<span class="adm-na" aria-hidden="true"></span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+
+  {% if editable %}
+  <div class="d-flex gap-2 mt-3">
+    <button class="btn btn-primary" type="submit">{% if rol %}Guardar cambios{% else %}Crear rol{% endif %}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'admin_roles' %}">Cancelar</a>
+  </div>
+  {% endif %}
+</form>
+
+{% if rol %}
+<div class="row g-3 mt-1">
+  <div class="col-lg-6"><div class="adm-card h-100">
+    <h2 class="adm-h3">Usuarios con este rol</h2>
+    {% for u in usuarios %}<div class="adm-li"><a href="{% url 'usuario_editar' u.pk %}">{{ u.username }}</a><span>{{ u.municipio.nombre|default:"Todos" }}{% if not u.is_active %} · inactivo{% endif %}</span></div>
+    {% empty %}<p class="small text-muted mb-0">Ninguno.</p>{% endfor %}
+  </div></div>
+  <div class="col-lg-6"><div class="adm-card h-100">
+    <h2 class="adm-h3">Historial de cambios</h2>
+    {% for ev in historial %}
+    <div class="adm-ev d-block"><span class="adm-ev-t">{{ ev.fecha|date:"d/m/Y H:i" }}</span> <b>{{ ev.usuario.username|default:"sistema" }}</b> · {{ ev.accion }}{% if ev.resultado != "OK" %} <span class="adm-estado adm-error">{{ ev.get_resultado_display }}</span>{% endif %}
+      {% for c in ev.cambios %}<div class="small text-muted">{{ c.campo }}: {{ c.antes|default:"—"|truncatechars:160 }} → {{ c.despues|default:"—"|truncatechars:160 }}</div>{% endfor %}</div>
+    {% empty %}<p class="small text-muted mb-0">Sin cambios desde la creación de la matriz.</p>{% endfor %}
+  </div></div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  var tabla = document.querySelector(".adm-matriz"), cont = document.getElementById("n-permisos");
+  if (!tabla) return;
+  var alcance = document.getElementById("id_alcance");
+  function contar() { cont.textContent = tabla.querySelectorAll('input[type=checkbox]:checked').length; }
+  function globales() {
+    var municipal = alcance && alcance.value !== "GLOBAL";
+    tabla.querySelectorAll('input[data-global="1"]').forEach(function (c) {
+      if (c.closest(".is-bloq")) return;
+      c.disabled = municipal || {{ editable|yesno:"false,true" }};
+      if (municipal) c.checked = false;
+    });
+    contar();
+  }
+  function alternar(cajas) { var todas = cajas.every(function (c) { return c.checked; }); cajas.forEach(function (c) { c.checked = !todas; }); contar(); }
+  tabla.querySelectorAll(".adm-fila").forEach(function (b) {
+    b.addEventListener("click", function () {
+      alternar(Array.prototype.filter.call(b.closest("tr").querySelectorAll("input[type=checkbox]"), function (c) { return !c.disabled; }));
+    });
+  });
+  tabla.querySelectorAll(".adm-col").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var i = +b.dataset.col, cajas = [];
+      tabla.querySelectorAll("tbody tr").forEach(function (tr) { var c = tr.children[i].querySelector("input[type=checkbox]"); if (c && !c.disabled) cajas.push(c); });
+      alternar(cajas);
+    });
+  });
+  tabla.addEventListener("change", contar);
+  if (alcance) alcance.addEventListener("change", globales);
+  globales();
+})();
+</script>
+{% endblock %}

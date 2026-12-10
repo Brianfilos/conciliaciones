@@ -74,7 +74,7 @@
                 onclick="abrirEditar({{ obj.id }},'{{ obj.codigo|escapejs }}','{{ obj.descripcion|escapejs }}','{{ obj.tipo|escapejs }}','{{ obj.tarifa|default:'' }}')">
                 <i class="bi bi-pencil"></i>
               </button>
-              <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar CIIU {{ obj.codigo }}?')">
+              <form method="post" class="d-inline" data-confirmar="¿Eliminar el CIIU {{ obj.codigo }}? El cambio queda registrado en Auditoría." data-confirmar-boton="Eliminar">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="eliminar">
                 <input type="hidden" name="ciiu_id" value="{{ obj.id }}">

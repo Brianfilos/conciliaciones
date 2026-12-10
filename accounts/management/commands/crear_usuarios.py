@@ -58,6 +58,10 @@ class Command(BaseCommand):
             user.debe_cambiar_password = True
             user.save()
             entregar.append((user.username, clave))
+            from auditoria.registro import registrar  # sin la contraseña
+            registrar(None, "usuarios", "crear" if creado else "restablecer", tipo="CAMBIO", origen="COMANDO",
+                      objeto=user, objeto_repr=user.username, municipio=municipio,
+                      detalle={"comando": "crear_usuarios", "rol": data["rol"]})
             self.stdout.write(f"{'Creado' if creado else 'Actualizado'}: {user.username} ({data['rol']}) - {municipio.nombre}")
 
         if entregar:

@@ -86,6 +86,19 @@
     {% endwith %}
   </div>
 
+  {% if cuadre_resumen %}
+  {% with pend=cuadre_resumen.DESCUADRADO|add:cuadre_resumen.PENDIENTE_HOMOLOGACION|add:cuadre_resumen.PENDIENTE_VALIDACION|add:cuadre_resumen.ERROR %}
+  {% if pend or cuadre_resumen.SIN_EVALUAR %}
+  <div class="aviso-cuadre" role="status">
+    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true" style="color:var(--g-warn)"></i>
+    {% if pend %}<span><strong>{{ pend }}</strong> radicado{{ pend|pluralize }} sin cuadrar: no sale{{ pend|pluralize:"n" }} en el archivo SAIMYR ni en los envíos por correo.</span>{% endif %}
+    {% if cuadre_resumen.SIN_EVALUAR %}<span class="text-muted">{{ cuadre_resumen.SIN_EVALUAR }} sin evaluar (cargados antes del control).</span>{% endif %}
+    <a href="{% url 'cuadre' proceso.id %}">Ver control de cuadre &rarr;</a>
+  </div>
+  {% endif %}
+  {% endwith %}
+  {% endif %}
+
   <!-- Stats bar -->
   <div class="d-flex align-items-center justify-content-between mb-2 small text-muted">
     <span>
@@ -105,7 +118,7 @@
 
 <!-- TABLE -->
 <div class="card shadow-sm">
-  <div class="table-responsive">
+  <div class="table-responsive tabla-fija">
     <table class="table table-sm table-hover table-striped mb-0 align-middle dashboard-table">
       <!-- hidden inputs for value-list filters — always present so the form sends them -->
       <input type="hidden" name="fecha_desde" id="tb-fecha_desde" value="{{ fecha_desde }}">
@@ -262,6 +275,7 @@
             </div>
           </div></th>
           {% include "dashboard/_th_enviado.html" %}
+          {% if cuadre_resumen %}<th title="Control de cuadre: suma de conceptos frente al total de la declaración">Cuadre</th>{% endif %}
           {% endif %}
 
           {# ══════════ OTROS MUNICIPIOS — ENCABEZADO ══════════ #}
@@ -681,6 +695,7 @@
           {% include "dashboard/_td_estado_pago.html" with estado=obj.estado_pago %}
           <td class="small">{{ obj.fecha_cobro|date:"d/m/Y"|default:"—" }}</td>
           {% include "dashboard/_td_enviado.html" with consec=obj.consecutivo_cxc %}
+          {% if cuadre_resumen %}{% with ce=obj.datos_extra.cuadre.estado|default:"SIN_EVALUAR" %}<td><a href="{% url 'cuadre' proceso.id %}?estado={{ ce }}&q={{ obj.consecutivo_cxc }}" class="cuadre-badge cuadre-{{ ce|lower }}" title="{{ obj.datos_extra.cuadre.motivos|join:' | ' }}">{{ cuadre_estados|get_item:ce }}</a></td>{% endwith %}{% endif %}
           {% endwith %}
           {% endif %}
         </tr>

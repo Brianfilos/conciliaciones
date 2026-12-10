@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Administración — Cuadra ICA{% endblock %}
+{% block breadcrumb %} &rsaquo; <span>Administración</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div>
+    <h1>Centro de administración</h1>
+    <p>{% if es_super %}Todos los municipios de CuadraICA, actuales y futuros.{% else %}Sus municipios asignados.{% endif %}
+       El municipio de trabajo se elige arriba, en el encabezado.</p>
+  </div>
+</div>
+{% include "administracion/_nav.html" %}
+
+<div class="adm-kpis" role="list">
+  <a role="listitem" class="adm-kpi" href="{% url 'admin_municipios' %}"><span>Municipios</span><b>{{ kpis.municipios }}</b></a>
+  <a role="listitem" class="adm-kpi" href="{% url 'usuarios' %}?estado=activos"><span>Usuarios activos</span><b>{{ kpis.usuarios }}</b></a>
+  {% if kpis.sesiones is not None %}<div role="listitem" class="adm-kpi"><span>Sesiones activas (1 h)</span><b>{{ kpis.sesiones }}</b></div>{% endif %}
+  <a role="listitem" class="adm-kpi{% if kpis.homologaciones %} is-alerta{% endif %}" href="{% url 'admin_homologaciones' %}"><span>Homologaciones por decidir</span><b>{{ kpis.homologaciones }}</b></a>
+  <a role="listitem" class="adm-kpi" href="{% url 'auditoria' %}?tab=errores"><span>Ejecuciones con errores (30 días)</span><b>{{ kpis.errores }}</b></a>
+  <div role="listitem" class="adm-kpi"><span>Radicados por resolver</span><b>{{ kpis.por_resolver }}</b></div>
+  {% if kpis.denegados is not None %}<a role="listitem" class="adm-kpi" href="{% url 'auditoria' %}?tab=actividades&resultado=DENEGADO"><span>Accesos denegados (7 días)</span><b>{{ kpis.denegados }}</b></a>{% endif %}
+</div>
+
+<h2 class="adm-h2">Municipios</h2>
+<div class="adm-card"><div class="table-responsive">
+<table class="adm-table">
+  <thead><tr><th>Municipio</th><th class="text-end">Procesos</th><th class="text-end">Usuarios</th><th>Última carga</th><th class="text-end">Por resolver</th><th class="text-end">Errores 30 d</th><th class="text-end">Homologaciones</th><th></th></tr></thead>
+  <tbody>
+  {% for f in filas %}
+  <tr>
+    <td><div class="adm-mun">{% if f.m.get_logo_url %}<img src="{{ f.m.get_logo_url }}" alt="">{% else %}<span class="adm-mun-ini" aria-hidden="true">{{ f.m.nombre|first }}</span>{% endif %}<div><b>{{ f.m.nombre }}</b><small>{{ f.m.codigo }}{% if not f.m.activo %} · inactivo{% endif %}</small></div></div></td>
+    <td class="text-end cifra">{{ f.procesos }}</td>
+    <td class="text-end cifra">{{ f.usuarios }}</td>
+    <td class="small">{% if f.ultima %}{{ f.ultima.fecha_inicio|date:"d/m/Y H:i" }} <span class="text-muted">· {{ f.ultima.proceso.nombre|truncatechars:24 }}</span> <span class="adm-estado adm-{{ f.ultima.estado|lower }}">{{ f.ultima.get_estado_display }}</span>{% else %}<span class="text-muted">Sin cargas</span>{% endif %}</td>
+    <td class="text-end cifra">{% if f.por_resolver is not None %}{% if f.cuadre %}<a href="{% url 'cuadre' f.cuadre.id %}">{{ f.por_resolver }}</a>{% else %}{{ f.por_resolver }}{% endif %}{% elif f.cuadre %}0{% else %}<span class="text-muted" title="Control de cuadre no habilitado">—</span>{% endif %}</td>
+    <td class="text-end cifra">{% if f.errores %}<a href="{% url 'auditoria' %}?tab=errores&municipio={{ f.m.pk }}">{{ f.errores }}</a>{% else %}0{% endif %}</td>
+    <td class="text-end cifra">{% if f.homologaciones %}<a href="{% url 'admin_homologaciones' %}">{{ f.homologaciones }}</a>{% else %}0{% endif %}</td>
+    <td class="text-end">
+      <form method="post" action="{% url 'cambiar_municipio' %}" class="d-inline">{% csrf_token %}<input type="hidden" name="municipio" value="{{ f.m.pk }}">
+        <button class="btn btn-sm btn-outline-primary" title="Trabajar en {{ f.m.nombre }}">Entrar</button></form>
+      <div class="dropdown d-inline">
+        <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Más opciones de {{ f.m.nombre }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          {% if f.cuadre %}<li><a class="dropdown-item" href="{% url 'cuadre' f.cuadre.id %}">Control de cuadre</a></li>
+          <li><a class="dropdown-item" href="{% url 'cuadre_soluciones' f.cuadre.id %}">Soluciones sugeridas</a></li>{% endif %}
+          <li><a class="dropdown-item" href="{% url 'cargar_ciiu' f.m.codigo %}">Codificación CIIU</a></li>
+          <li><a class="dropdown-item" href="{% url 'cargar_conceptos' f.m.codigo %}">Conceptos tributarios</a></li>
+          <li><a class="dropdown-item" href="{% url 'auditoria' %}?municipio={{ f.m.pk }}">Auditoría</a></li>
+          <li><a class="dropdown-item" href="{% url 'usuarios' %}?municipio={{ f.m.pk }}">Usuarios</a></li>
+          <li><a class="dropdown-item" href="{% url 'admin_municipio_form' f.m.pk %}">Datos del municipio</a></li>
+        </ul>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+{% if recientes %}
+<h2 class="adm-h2">Cambios y eventos de seguridad recientes</h2>
+<div class="adm-card adm-feed">
+  {% for ev in recientes %}
+  <div class="adm-ev">
+    <span class="adm-ev-t">{{ ev.fecha|date:"d/m H:i" }}</span>
+    <span><b>{{ ev.usuario.username|default:ev.usuario_texto|default:"sistema" }}</b> · {{ ev.modulo|capfirst }} · {{ ev.accion }}{% if ev.objeto_repr %} · {{ ev.objeto_repr|truncatechars:50 }}{% endif %}{% if ev.municipio %} <span class="text-muted">({{ ev.municipio.nombre }})</span>{% endif %}</span>
+    {% if ev.resultado != "OK" %}<span class="adm-estado adm-error">{{ ev.get_resultado_display }}</span>{% endif %}
+  </div>
+  {% endfor %}
+  <a class="small" href="{% url 'auditoria' %}?tab=actividades">Ver toda la auditoría &rarr;</a>
+</div>
+{% endif %}
+{% endblock %}

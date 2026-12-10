@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Municipios — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_centro' %}">Administración</a> &rsaquo; <span>Municipios</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div><h1>Municipios</h1><p>Se cargan desde la base de datos: un municipio nuevo aparece en el selector, en Auditoría y en Reportería sin cambiar código.</p></div>
+  {% if "municipios__crear" in p %}<a class="btn btn-primary" href="{% url 'admin_municipio_nuevo' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nuevo municipio</a>{% endif %}
+</div>
+{% include "administracion/_nav.html" %}
+<div class="adm-card"><div class="table-responsive">
+<table class="adm-table">
+  <thead><tr><th>Municipio</th><th>Procesos</th><th class="text-end">Usuarios activos</th><th class="text-end">Códigos CIIU</th><th class="text-end">Conceptos</th><th>Estado</th><th></th></tr></thead>
+  <tbody>
+  {% for f in filas %}
+  <tr>
+    <td><div class="adm-mun">{% if f.m.get_logo_url %}<img src="{{ f.m.get_logo_url }}" alt="">{% else %}<span class="adm-mun-ini" aria-hidden="true">{{ f.m.nombre|first }}</span>{% endif %}<div><b>{{ f.m.nombre }}</b><small>{{ f.m.codigo }}{% if f.m.prefijo_cxc %} · prefijo {{ f.m.prefijo_cxc }}{% endif %}</small></div></div></td>
+    <td class="small">{% for pr in f.procesos %}<span class="adm-chip">{{ pr.nombre }}</span>{% empty %}<span class="text-muted">Sin procesos</span>{% endfor %}</td>
+    <td class="text-end cifra">{{ f.m.n_usuarios }}</td>
+    <td class="text-end cifra"><a href="{% url 'cargar_ciiu' f.m.codigo %}">{{ f.m.n_ciiu }}</a></td>
+    <td class="text-end cifra"><a href="{% url 'cargar_conceptos' f.m.codigo %}">{{ f.m.n_conceptos }}</a></td>
+    <td>{% if f.m.activo %}<span class="adm-estado adm-completado">Activo</span>{% else %}<span class="adm-estado adm-error">Inactivo</span>{% endif %}</td>
+    <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_municipio_form' f.m.pk %}">Editar</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+<p class="small text-muted mt-2">Los municipios no se eliminan: tienen información tributaria e historial. Para retirarlo, desactívelo.</p>
+{% endblock %}

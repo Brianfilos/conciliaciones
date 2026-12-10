@@ -97,3 +97,6 @@ class Command(BaseCommand):
         for ins in sin_archivo:
             ins.delete()
         self.stdout.write(self.style.SUCCESS(f"Liberado: {_mb(liberado)}" + (f" ({errores} errores)" if errores else "")))
+        from auditoria.registro import registrar
+        registrar(None, "comando", "podar_insumos", tipo="CAMBIO", origen="COMANDO", detalle={"archivos": len(plan), "bytes": liberado, "errores": errores, "registros_sin_archivo": len(sin_archivo)})
+

@@ -24,9 +24,25 @@ MUNICIPIOS_CON_BOT_SOFINET = ("ESTRELLA", "COPACABANA")
 def _en_cooldown(codigo):
     from etl.models import Ejecucion
     limite = timezone.now() - timedelta(minutes=settings.LOGIN_REFRESH_COOLDOWN_MIN)
-    return Ejecucion.objects.filter(
+    if Ejecucion.objects.filter(
         proceso__municipio__codigo=codigo, automatico=True, fecha_inicio__gte=limite,
+    ).exists():
+        return True
+    # La ejecución automática aparece solo cuando el subproceso arranca: dos ingresos casi
+    # simultáneos lanzaban dos refrescos. El evento «disparado» cubre esa ventana.
+    from auditoria.models import EventoAuditoria
+    return EventoAuditoria.objects.filter(
+        modulo="auto_refresh", accion="disparado", municipio__codigo=codigo, fecha__gte=limite,
     ).exists()
+
+
+def _auditar(codigo, accion, detalle=None, resultado="OK"):
+    from auditoria.models import EventoAuditoria as EA
+    from auditoria.registro import registrar
+    from muni.models import Municipio
+    registrar(None, "auto_refresh", accion, tipo=EA.OPERACION if resultado == "OK" else EA.ERROR,
+              municipio=Municipio.objects.filter(codigo=codigo).first(), origen="SISTEMA",
+              detalle=detalle or {}, resultado=resultado)
 
 
 def disparar_para_municipio(codigo):
@@ -38,6 +54,8 @@ def disparar_para_municipio(codigo):
         return
     try:
         if _en_cooldown(codigo):
+            _auditar(codigo, "omitido", {"motivo": "refrescado hace menos de "
+                                         f"{settings.LOGIN_REFRESH_COOLDOWN_MIN} min"})
             return
         comando = "actualizar_sofinet" if codigo in MUNICIPIOS_CON_BOT_SOFINET else "actualizar_gobs"
         manage_py = str(Path(settings.BASE_DIR) / "manage.py")
@@ -49,5 +67,7 @@ def disparar_para_municipio(codigo):
                 stdout=log, stderr=log, cwd=str(settings.BASE_DIR),
                 start_new_session=True,  # sigue corriendo aunque termine el request
             )
-    except Exception:  # noqa: BLE001 - nunca debe romper el login
+        _auditar(codigo, "disparado", {"comando": comando})
+    except Exception as e:  # noqa: BLE001 - nunca debe romper el login
         logger.exception("No se pudo disparar el refresco automático al loguearse (%s)", codigo)
+        _auditar(codigo, "fallo_al_disparar", {"error": type(e).__name__}, resultado="FALLIDO")

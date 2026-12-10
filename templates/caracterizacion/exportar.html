@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Exportar caracterización{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'caracterizacion' %}">Caracterización empresarial</a> &rsaquo; <span>Exportar</span>{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reporteria.css' %}{{ static_v }}">
+<link rel="stylesheet" href="{% static 'css/caracterizacion.css' %}{{ static_v }}">
+{% endblock %}
+{% block content %}
+<div class="rp car">
+  <div class="rp-head">
+    <div>
+      <h1 class="rp-title">Exportar a Excel</h1>
+      <p class="rp-sub">{{ municipio_actual.nombre }}{% if corte %} <span>Corte {{ corte.fecha_corte|date:"d/m/Y" }}</span>{% endif %}</p>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'caracterizacion' %}?{{ request.GET.urlencode }}">Volver al tablero</a>
+  </div>
+
+  {% if not corte %}
+    <div class="car-vacio"><h2>No hay un corte para exportar</h2></div>
+  {% else %}
+  <form method="post" action="{% url 'caracterizacion_exportar' %}?municipio={{ municipio_actual.codigo|urlencode }}" class="car-form">
+    {% csrf_token %}
+    {% for k, v in filtros.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <input type="hidden" name="unidad" value="{{ unidad }}">
+
+    <p class="small text-muted mb-3">
+      Se exporta lo mismo que muestra el tablero, con los filtros actuales
+      ({% for k, v in filtros.items %}{{ k }}: {{ v }}{% if not forloop.last %}, {% endif %}{% empty %}sin filtros{% endfor %};
+      unidad: {% for k, n in unidades.items %}{% if k == unidad %}{{ n|lower }}{% endif %}{% endfor %}).
+    </p>
+
+    <fieldset>
+      <legend>¿Qué incluir?</legend>
+      <div class="car-opciones">
+        {% for k, n in modos.items %}
+        <label class="car-opcion"><input type="radio" name="modo" value="{{ k }}" {% if k == "completo" %}checked{% endif %}>
+          <span>{{ n }}
+            <small>{% if k == "valores" %}Tablas y cifras, sin gráficos.{% elif k == "graficos" %}Gráficos nativos de Excel, editables.{% elif k == "dinamicas" %}Tablas dinámicas nativas: filas, columnas y filtros cambiables.{% else %}Todo lo anterior.{% endif %}</small>
+          </span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Hojas</legend>
+      <div class="car-opciones">
+        {% for k, n in hojas %}
+        {% if k == "detalle" and not puede.exportar_detalle %}
+        <label class="car-opcion deshabilitada" title="Su rol no permite exportar registros individuales">
+          <input type="checkbox" disabled> <span>{{ n }}<small>Requiere permiso para ver registros individuales.</small></span></label>
+        {% else %}
+        <label class="car-opcion"><input type="checkbox" name="hojas" value="{{ k }}" {% if k != "detalle" %}checked{% endif %}>
+          <span>{{ n }}{% if k == "detalle" %}<small>Una fila por registro; documento {% if puede.sensibles %}según la opción de abajo{% else %}enmascarado{% endif %}.</small>{% endif %}</span></label>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    {% if puede.sensibles %}
+    <fieldset>
+      <legend>Datos sensibles</legend>
+      <label class="car-opcion"><input type="checkbox" name="sensibles" value="1">
+        <span>Incluir documento completo, ingresos y barrio
+          <small>Información tributaria confidencial. La exportación queda registrada en Auditoría.</small></span></label>
+    </fieldset>
+    {% endif %}
+
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+      <button type="submit" class="btn btn-primary" id="btn-generar"><i class="bi bi-download" aria-hidden="true"></i> Generar archivo</button>
+      <span class="small text-muted" id="msg-generar" role="status" aria-live="polite"></span>
+    </div>
+    <p class="small text-muted mt-3 mb-0">El archivo se genera en el momento y no queda guardado en el servidor. Las tablas dinámicas se
+      construyen al abrir el archivo en Microsoft Excel (requiere Excel de escritorio; Excel en la web y otras hojas de cálculo pueden
+      no reconstruirlas).</p>
+  </form>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var f = document.querySelector('.car-form'), b = document.getElementById('btn-generar'), m = document.getElementById('msg-generar');
+  if (!f || !b) return;
+  f.addEventListener('submit', function () {
+    m.textContent = 'Generando el archivo… la descarga empezará en unos segundos.';
+    b.disabled = true;
+    setTimeout(function () { b.disabled = false; m.textContent = ''; }, 15000);
+  });
+})();
+</script>
+{% endblock %}

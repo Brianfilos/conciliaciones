@@ -30,3 +30,26 @@ def fecha_extra(valor):
         return datetime.strptime(str(valor)[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
     except ValueError:
         return valor
+
+
+@register.filter
+def div(valor, divisor):
+    try:
+        return float(valor) / float(divisor)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return ""
+
+
+@register.filter
+def humano(valor):
+    """«ingreso_fallido» → «ingreso fallido»."""
+    return str(valor or "").replace("_", " ")
+
+
+@register.filter
+def absoluto(v):
+    """Valor absoluto (para mostrar −$ 1.000 en vez de $ -1.000)."""
+    try:
+        return abs(float(v))
+    except (TypeError, ValueError):
+        return v

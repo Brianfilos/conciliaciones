@@ -33,6 +33,8 @@ INSTALLED_APPS = [
     'accounts',
     'muni',
     'etl',
+    'auditoria',
+    'caracterizacion',
 ]
 
 MIDDLEWARE = [
@@ -42,6 +44,9 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'accounts.middleware.MunicipioActivoMiddleware',
+    'auditoria.middleware.AuditoriaMiddleware',
+    'accounts.middleware.PermisoModuloMiddleware',
     'accounts.middleware.ForzarCambioPasswordMiddleware',
     'accounts.middleware.CabecerasSeguridadMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -63,6 +68,10 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'muni.context_processors.municipio_context',
                 'etl.context_processors.cola_envio',
+                'etl.context_processors.version_estaticos',
+                'etl.context_processors.control_cuadre',
+                'caracterizacion.context_processors.menu',
+                'caracterizacion.context_processors.entorno',
             ],
             'libraries': {
                 'etl_extras': 'etl.templatetags.etl_extras',
@@ -169,7 +178,10 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # HSTS: el navegador recuerda que este sitio solo se abre por HTTPS
 SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0 if DEBUG else 31536000, cast=int)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+# HSTS de subdominios y preload: afectan a TODOS los subdominios de gobs.com.co. Solo activarlos cuando todos
+# sirvan HTTPS (ver CUADRAICA_Claude_Markdown/AUDITORIA_SEGURIDAD_CUADRAICA.md). Por defecto, sin cambio.
+SECURE_HSTS_INCLUDE_SUBDOMAINS = config('SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool)
+SECURE_HSTS_PRELOAD = config('SECURE_HSTS_PRELOAD', default=False, cast=bool)
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
@@ -213,3 +225,8 @@ GOBS_REFRESH_DIAS = config('GOBS_REFRESH_DIAS', default=90, cast=int)
 # si ya se hizo hace poco (varios usuarios del mismo municipio entrando seguido).
 LOGIN_REFRESH_ENABLED = config('LOGIN_REFRESH_ENABLED', default=True, cast=bool)
 LOGIN_REFRESH_COOLDOWN_MIN = config('LOGIN_REFRESH_COOLDOWN_MIN', default=30, cast=int)
+
+# Franja de entorno (solo instancias locales). Vacío = no se muestra nada (producción no cambia).
+# Ej.: ENTORNO_NOMBRE='Local institucional'  ENTORNO_FUENTE='conciliaciones_db local · GOBS solo lectura'
+ENTORNO_NOMBRE = config('ENTORNO_NOMBRE', default='')
+ENTORNO_FUENTE = config('ENTORNO_FUENTE', default='')

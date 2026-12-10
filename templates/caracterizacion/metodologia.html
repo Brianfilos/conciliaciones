@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Metodología de caracterización{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'caracterizacion' %}">Caracterización empresarial</a> &rsaquo; <span>Metodología</span>{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/reporteria.css' %}{{ static_v }}">
+<link rel="stylesheet" href="{% static 'css/caracterizacion.css' %}{{ static_v }}">
+{% endblock %}
+{% block content %}
+<div class="rp car">
+  <div class="rp-head">
+    <div><h1 class="rp-title">Metodología</h1>
+      <p class="rp-sub">{{ municipio_actual.nombre }}{% if corte %} <span>Versión de reglas del corte vigente: {{ corte.version_reglas }}</span>{% endif %}</p></div>
+    <nav class="rp-tabs" aria-label="Caracterización">
+      <a href="{% url 'caracterizacion' %}">Tablero</a>
+      {% if puede.detalle %}<a href="{% url 'caracterizacion_clasificaciones' %}">Clasificación comercial</a>{% endif %}
+      <a class="on" href="{% url 'caracterizacion_metodologia' %}" aria-current="page">Metodología</a>
+    </nav>
+  </div>
+
+  <div class="rp-grid">
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><h2>Preguntas que responde</h2></header>
+      <ol class="mb-0">{% for k, p in preguntas %}<li>{{ p }}</li>{% endfor %}</ol>
+    </article>
+    {% for titulo, texto in metodologia %}
+    <article class="rp-card"><header class="rp-card-h"><h2>{{ titulo }}</h2></header><p class="small mb-0">{{ texto }}</p></article>
+    {% endfor %}
+
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><div><h2>Catálogo gastronómico (CIIU Rev. 4 A.C.)</h2>
+        <p class="rp-hint">Separado de las reglas de liquidación del ICA. Lo edita el Superadministrador en el Admin; cada cambio queda auditado.</p></div></header>
+      <div class="rp-table-scroll"><table class="rp-table">
+        <thead><tr><th scope="col">CIIU</th><th scope="col">Descripción oficial</th><th scope="col">Categoría</th><th scope="col">Incluida</th><th scope="col">Justificación</th><th scope="col">Validación</th><th scope="col">Alcance</th></tr></thead>
+        <tbody>{% for c in gastronomia %}<tr><td>{{ c.ciiu }}</td><td>{{ c.descripcion_oficial }}</td><td>{{ c.categoria }}</td>
+          <td>{% if c.incluida %}Sí{% else %}No{% endif %}</td><td class="small">{{ c.justificacion }}</td><td>{{ c.get_estado_validacion_display }}</td>
+          <td>{% if c.municipio %}{{ c.municipio }}{% else %}Todos los municipios{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><div><h2>Rangos de tamaño (UVT)</h2><p class="rp-hint">Ingresos por actividades ordinarias anuales.</p></div></header>
+      <table class="rp-table">
+        <thead><tr><th scope="col">Sector</th><th scope="col">Tamaño</th><th class="num" scope="col">Más de</th><th class="num" scope="col">Hasta</th></tr></thead>
+        <tbody>{% for r in reglas %}<tr><td>{{ r.get_sector_display }}</td><td>{{ r.get_tamano_display }}</td>
+          <td class="num">{{ r.limite_inferior|floatformat:"0g" }}</td><td class="num">{% if r.limite_superior %}{{ r.limite_superior|floatformat:"0g" }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% with reglas|first as r %}{% if r %}<p class="rp-note">{{ r.fuente_normativa }}</p>{% endif %}{% endwith %}
+    </article>
+
+    <article class="rp-card">
+      <header class="rp-card-h"><h2>Valor de la UVT</h2></header>
+      <table class="rp-table"><thead><tr><th scope="col">Año</th><th class="num" scope="col">Valor</th><th scope="col">Fuente</th></tr></thead>
+        <tbody>{% for u in uvt %}<tr><td>{{ u.ano }}</td><td class="num">$ {{ u.valor|floatformat:"0g" }}</td><td class="small">{{ u.fuente }}</td></tr>{% endfor %}</tbody></table>
+    </article>
+
+    <article class="rp-card rp-wide">
+      <header class="rp-card-h"><h2>Fuentes normativas</h2></header>
+      <ul class="mb-0">{% for n, url in fuentes_normativas %}<li><a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ n }}</a></li>{% endfor %}</ul>
+    </article>
+  </div>
+</div>
+{% endblock %}

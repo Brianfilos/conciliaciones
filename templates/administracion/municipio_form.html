@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{% if m %}{{ m.nombre }}{% else %}Nuevo municipio{% endif %} — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_municipios' %}">Municipios</a> &rsaquo; <span>{% if m %}{{ m.nombre }}{% else %}Nuevo{% endif %}</span>{% endblock %}
+{% block content %}
+<div class="adm-head"><div><h1>{% if m %}{{ m.nombre }}{% else %}Nuevo municipio{% endif %}</h1>
+  <p>{% if m %}El código no se cambia: lo usan procesos, rutas y archivos.{% else %}Después de crearlo, cargue su escudo en Admin, su Codificación CIIU y sus Conceptos.{% endif %}</p></div></div>
+{% include "administracion/_nav.html" %}
+<form method="post" class="adm-card adm-form" novalidate
+>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="row g-3">
+    {% for f in form %}
+    {% if f.field.widget.input_type == "checkbox" %}
+    <div class="col-md-6"><div class="form-check form-switch mt-2">{{ f }}<label class="form-check-label small" for="{{ f.id_for_label }}">{{ f.label }}</label></div>{% for e in f.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>
+    {% else %}
+    <div class="col-md-{% if f.field.widget.attrs.type == 'color' %}4{% else %}6{% endif %}"><label class="form-label small fw-semibold" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% for e in f.errors %}<div class="adm-err">{{ e }}</div>{% endfor %}</div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <div class="d-flex gap-2 mt-4">
+    <button class="btn btn-primary" type="submit">{% if m %}Guardar cambios{% else %}Crear municipio{% endif %}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'admin_municipios' %}">Cancelar</a>
+    {% if m %}<a class="btn btn-link ms-auto" href="{% url 'admin_municipio' %}">Escudo y logos</a>{% endif %}
+  </div>
+</form>
+{% endblock %}

@@ -18,6 +18,9 @@ class MunicipioHomeView(View):
     def get(self, request):
         municipio = request.user.municipio
         if not municipio:
+            from accounts import permisos
+            if permisos.es_superadmin(request.user):
+                return redirect("admin_centro")      # "Todos los municipios": centro de administración
             return render(request, "home_sin_municipio.html")
         procesos = []
         if municipio.tiene_procesos:
@@ -30,8 +33,8 @@ class MunicipioHomeView(View):
 class AdminMunicipioView(View):
     def _get_municipios(self, request):
         # Superusuario ve todos; admin normal ve solo el suyo
-        if request.user.is_superuser:
-            return Municipio.objects.all()
+        if permisos.es_superadmin(request.user):
+            return Municipio.objects.all() if request.user.municipio is None else Municipio.objects.filter(id=request.user.municipio.id)
         if request.user.municipio:
             return Municipio.objects.filter(id=request.user.municipio.id)
         return Municipio.objects.none()
@@ -47,6 +50,26 @@ class AdminMunicipioView(View):
             procesos = Proceso.objects.filter(municipio=mun, activo=True).order_by("orden", "nombre")
             mun_list.append({"mun": mun, "procesos": procesos})
         return render(request, "municipios/admin_municipio.html", {"mun_list": mun_list})
+
+
+def _aud(request, modulo, accion, municipio, objeto=None, objeto_repr="", cambios=None, detalle=None,
+         resultado="OK", archivo=None):
+    """Trazabilidad de CIIU y conceptos (alta, edición, borrado, importación)."""
+    from auditoria.models import EventoAuditoria as EA
+    from auditoria.registro import registrar
+    if archivo is not None:
+        import hashlib
+        archivo.seek(0)
+        detalle = {**(detalle or {}), "archivo": archivo.name, "bytes": archivo.size,
+                   "sha256": hashlib.sha256(archivo.read()).hexdigest()}
+        archivo.seek(0)
+    registrar(request, modulo, accion, tipo=EA.SEGURIDAD if resultado == "DENEGADO" else EA.CAMBIO,
+              municipio=municipio, objeto=objeto, objeto_repr=objeto_repr, cambios=cambios,
+              detalle=detalle, resultado=resultado)
+
+
+def _foto(obj, campos):
+    return {c: getattr(obj, c, None) for c in campos}
 
 
 @method_decorator(login_required, name="dispatch")
@@ -76,11 +99,17 @@ class CargarCIIUView(View):
             return redirect("municipio_home")
         municipio = get_object_or_404(Municipio, codigo=codigo)
         if not permisos.es_admin_de(request.user, municipio):
+            _aud(request, "parametros", "modificar_denegado", municipio, resultado="DENEGADO",
+                 detalle={"ruta": request.path, "accion": request.POST.get("action", "importar")})
             return redirect("municipio_home")
         action = request.POST.get("action", "importar")
 
         if action == "eliminar":
             ciiu_id = request.POST.get("ciiu_id")
+            for o in CIIUMunicipio.objects.filter(id=ciiu_id, municipio=municipio):
+                _aud(request, "ciiu", "eliminar", municipio, o, o.codigo,
+                     cambios=[{"campo": c, "antes": str(v), "despues": None}
+                              for c, v in _foto(o, ("codigo", "descripcion", "tipo", "tarifa")).items()])
             CIIUMunicipio.objects.filter(id=ciiu_id, municipio=municipio).delete()
             messages.success(request, "Registro eliminado.")
             return redirect(f"{request.path}?q={request.POST.get('q','')}&page={request.POST.get('page',1)}")
@@ -88,6 +117,7 @@ class CargarCIIUView(View):
         if action == "editar":
             ciiu_id = request.POST.get("ciiu_id")
             obj = get_object_or_404(CIIUMunicipio, id=ciiu_id, municipio=municipio)
+            antes = _foto(obj, ("descripcion", "tipo", "tarifa"))
             obj.descripcion = request.POST.get("descripcion", obj.descripcion)[:300]
             obj.tipo = request.POST.get("tipo", obj.tipo).upper()[:15]
             try:
@@ -95,6 +125,9 @@ class CargarCIIUView(View):
             except (ValueError, TypeError):
                 pass
             obj.save()
+            from auditoria.registro import diff
+            _aud(request, "ciiu", "editar", municipio, obj, obj.codigo,
+                 cambios=diff(antes, _foto(obj, ("descripcion", "tipo", "tarifa"))))
             messages.success(request, f"CIIU {obj.codigo} actualizado.")
             return redirect(f"{request.path}?q={request.POST.get('q','')}&page={request.POST.get('page',1)}")
 
@@ -125,8 +158,12 @@ class CargarCIIUView(View):
                 created += 1 if was_created else 0
                 updated += 0 if was_created else 1
             messages.success(request, f"CIIU: {created} nuevos, {updated} actualizados.")
+            _aud(request, "ciiu", "importar", municipio, archivo=archivo,
+                 detalle={"nuevos": created, "actualizados": updated})
         except Exception as e:
             messages.error(request, f"Error: {e}")
+            _aud(request, "ciiu", "importar", municipio, archivo=archivo, resultado="FALLIDO",
+                 detalle={"error": type(e).__name__})
         return redirect("cargar_ciiu", codigo=codigo)
 
 
@@ -157,11 +194,17 @@ class CargarConceptosView(View):
             return redirect("municipio_home")
         municipio = get_object_or_404(Municipio, codigo=codigo)
         if not permisos.es_admin_de(request.user, municipio):
+            _aud(request, "parametros", "modificar_denegado", municipio, resultado="DENEGADO",
+                 detalle={"ruta": request.path, "accion": request.POST.get("action", "importar")})
             return redirect("municipio_home")
         action = request.POST.get("action", "importar")
 
         if action == "eliminar":
             concepto_id = request.POST.get("concepto_id")
+            for o in ConceptoMunicipio.objects.filter(id=concepto_id, municipio=municipio):
+                _aud(request, "conceptos", "eliminar", municipio, o, o.codigo,
+                     cambios=[{"campo": c, "antes": str(v), "despues": None}
+                              for c, v in _foto(o, ("codigo", "descripcion", "tipo_proceso")).items()])
             ConceptoMunicipio.objects.filter(id=concepto_id, municipio=municipio).delete()
             messages.success(request, "Concepto eliminado.")
             return redirect(f"{request.path}?q={request.POST.get('q','')}&page={request.POST.get('page',1)}")
@@ -169,9 +212,13 @@ class CargarConceptosView(View):
         if action == "editar":
             concepto_id = request.POST.get("concepto_id")
             obj = get_object_or_404(ConceptoMunicipio, id=concepto_id, municipio=municipio)
+            antes = _foto(obj, ("descripcion", "tipo_proceso"))
             obj.descripcion = request.POST.get("descripcion", obj.descripcion)[:200]
             obj.tipo_proceso = request.POST.get("tipo_proceso", obj.tipo_proceso)[:30]
             obj.save()
+            from auditoria.registro import diff
+            _aud(request, "conceptos", "editar", municipio, obj, obj.codigo,
+                 cambios=diff(antes, _foto(obj, ("descripcion", "tipo_proceso"))))
             messages.success(request, f"Concepto {obj.codigo} actualizado.")
             return redirect(f"{request.path}?q={request.POST.get('q','')}&page={request.POST.get('page',1)}")
 
@@ -197,6 +244,8 @@ class CargarConceptosView(View):
                 created += 1 if was_created else 0
                 updated += 0 if was_created else 1
             messages.success(request, f"Conceptos: {created} nuevos, {updated} actualizados.")
+            _aud(request, "conceptos", "importar", municipio, archivo=archivo,
+                 detalle={"nuevos": created, "actualizados": updated})
         except Exception as e:
             messages.error(request, f"Error: {e}")
         return redirect("cargar_conceptos", codigo=codigo)

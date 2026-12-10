@@ -123,8 +123,13 @@ class LimpiarProcesoView(View):
 
         enc_count = proceso.encabezados.count()
         eje_count = proceso.ejecuciones.count()
+        uuids = [str(x) for x in proceso.ejecuciones.exclude(uuid=None).values_list("uuid", flat=True)]
         proceso.encabezados.all().delete()
         proceso.ejecuciones.all().delete()
+        from auditoria.models import EventoAuditoria as EA
+        from auditoria.registro import registrar
+        registrar(request, "etl", "limpiar_proceso", tipo=EA.CAMBIO, objeto=proceso,
+                  detalle={"encabezados": enc_count, "ejecuciones": eje_count, "ejecuciones_uuid": uuids[:500]})
 
         messages.success(
             request,
@@ -156,12 +161,14 @@ def ejecucion_status(request, ejecucion_id):
     ejecucion = get_object_or_404(Ejecucion, id=ejecucion_id)
     if not permisos.del_municipio(request.user, ejecucion.proceso.municipio):
         return JsonResponse({"error": "Sin acceso"}, status=403)
+    # Sin traceback ni rutas: el detalle técnico queda en el registro interno (superusuarios).
+    from django.urls import reverse
     return JsonResponse({
         "estado": ejecucion.estado,
         "nuevos": ejecucion.registros_nuevos,
         "duplicados": ejecucion.registros_duplicados,
-        "error": ejecucion.error_log[:400] if ejecucion.error_log else "",
         "proceso_id": ejecucion.proceso_id,
+        "resultado_url": reverse("resultado_ejecucion", args=[ejecucion.id]),
     })
 
 
@@ -454,6 +461,12 @@ class DashboardView(View):
                     det.codigo_concepto, (det.centro_costo or "").strip()
                 )
 
+        # Control de cuadre (Caldas DYP): conteo por estado para el aviso y la columna «Cuadre»
+        cuadre_resumen, cuadre_estados = None, None
+        if es_caldas_ica:
+            from etl.services import cuadre_caldas
+            cuadre_resumen, cuadre_estados = cuadre_caldas.resumen(proceso), cuadre_caldas.ESTADOS
+
         # Para Caldas ICA Declaraciones: totales financieros por encabezado
         caldas_ica_totals = {}
         if es_caldas_ica and tab == "encabezado":
@@ -580,6 +593,8 @@ class DashboardView(View):
             "centros_costo": centros_costo,
             "caldas_desc_map": caldas_desc_map,
             "caldas_ica_totals": caldas_ica_totals,
+            "cuadre_resumen": cuadre_resumen,
+            "cuadre_estados": cuadre_estados,
             "caldas_periodos": caldas_periodos,
             "caldas_anos": caldas_anos,
             "caldas_clasif": caldas_clasif,
@@ -602,15 +617,32 @@ class DashboardView(View):
 
 @method_decorator(login_required, name="dispatch")
 class ExportarView(View):
+    def _auditar(self, request, proceso_id, resp):
+        """Trazabilidad de la exportación: qué vista, formato, filtros y radicados excluidos."""
+        from auditoria.registro import registrar
+        filtros = {k: v for k, v in request.GET.items() if k not in ("format", "tab") and v}
+        nombre = re.search(r'filename="([^"]+)"', resp["Content-Disposition"])
+        registrar(request, "exportaciones", "correo_adjunto" if getattr(request, "_via_correo", False) else "descargar",
+                  objeto=Proceso.objects.select_related("municipio").filter(id=proceso_id).first(),
+                  detalle={"vista": request.GET.get("tab", "encabezado"), "formato": request.GET.get("format", ""),
+                           "filtros": filtros, "archivo": nombre.group(1) if nombre else "",
+                           "bytes": len(resp.content) if hasattr(resp, "content") else None,
+                           "radicados_excluidos_por_cuadre": self._excluidos})
+
     def get(self, request, proceso_id):
         """Genera la exportación y le agrega la fecha de generación al nombre del archivo
         (COPACABANA_CXC_AUTO_24-09-2026.xlsx), para que cada descarga o adjunto sea identificable."""
+        self._excluidos = 0
         resp = self._generar(request, proceso_id)
+        if self._excluidos and hasattr(resp, "has_header"):
+            # Radicados que el control de cuadre dejó por fuera (para avisos y pruebas)
+            resp["X-Radicados-Excluidos"] = str(self._excluidos)
         cd = resp["Content-Disposition"] if hasattr(resp, "has_header") and resp.has_header("Content-Disposition") else ""
         m = re.match(r'^(attachment; filename=")(.+)\.(\w+)(")$', cd)
         if m:
             fecha = timezone.localdate().strftime("%d-%m-%Y")
             resp["Content-Disposition"] = f'{m.group(1)}{m.group(2)}_{fecha}.{m.group(3)}{m.group(4)}'
+            self._auditar(request, proceso_id, resp)
         return resp
 
     def _generar(self, request, proceso_id):
@@ -669,6 +701,14 @@ class ExportarView(View):
                 headers, data = build_dec_rows(proceso, filtros)
             else:
                 headers, data = build_rows(proceso, filtros)
+
+            # Control de cuadre (Declare y Pague): un radicado evaluado que no cuadra no sale en el
+            # archivo SAIMYR ni se marca como enviado. Se consulta y descarga en «Control de cuadre».
+            from etl.services import cuadre_caldas
+            excluidos = cuadre_caldas.bloqueados(proceso, {row[0] for row in data})
+            if excluidos:
+                data = [row for row in data if row[0] not in excluidos]
+                self._excluidos = len(excluidos)
 
             # Lo que sale en un archivo SAIMYR queda como «Enviado al municipio» (solo los pagados).
             ext ={"excel": "xlsx", "csv": "csv"}.get(fmt, "txt")

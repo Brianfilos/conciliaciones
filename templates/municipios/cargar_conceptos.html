@@ -72,7 +72,7 @@
                 onclick="abrirEditar({{ obj.id }},'{{ obj.codigo|escapejs }}','{{ obj.descripcion|escapejs }}','{{ obj.tipo_proceso|escapejs }}')">
                 <i class="bi bi-pencil"></i>
               </button>
-              <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar concepto {{ obj.codigo }}?')">
+              <form method="post" class="d-inline" data-confirmar="¿Eliminar el concepto {{ obj.codigo }}? El cambio queda registrado en Auditoría." data-confirmar-boton="Eliminar">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="eliminar">
                 <input type="hidden" name="concepto_id" value="{{ obj.id }}">

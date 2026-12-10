@@ -63,7 +63,8 @@ class CambiarPasswordForm(forms.Form):
 
 
 class UsuarioForm(forms.ModelForm):
-    """Alta y edición de usuarios de municipio (solo superusuario)."""
+    """Alta y edición de usuarios. Solo ofrece los roles y municipios que el actor puede
+    conceder (antiescalamiento) y protege la última cuenta activa de Superadministrador."""
     MODO = [('temporal', 'Generar una contraseña temporal y enviarla por correo (recomendado)'),
             ('manual', 'Definir la contraseña yo mismo')]
 
@@ -72,12 +73,14 @@ class UsuarioForm(forms.ModelForm):
     password = forms.CharField(label='Contraseña', required=False, widget=forms.PasswordInput(
         attrs={'class': 'form-control', 'autocomplete': 'new-password'}))
     forzar_cambio = forms.BooleanField(label='Pedir que la cambie en su primer ingreso', required=False, initial=True)
+    rol = forms.ChoiceField(label='Rol', widget=forms.RadioSelect)
 
     class Meta:
         model = User
-        fields = ['username', 'first_name', 'last_name', 'email', 'municipio', 'rol', 'is_active']
+        fields = ['username', 'first_name', 'last_name', 'email', 'municipio', 'municipios_adicionales', 'rol', 'is_active']
         labels = {'username': 'Usuario', 'first_name': 'Nombres', 'last_name': 'Apellidos',
-                  'email': 'Correo electrónico', 'municipio': 'Municipio', 'rol': 'Rol',
+                  'email': 'Correo electrónico', 'municipio': 'Municipio principal',
+                  'municipios_adicionales': 'Municipios adicionales autorizados',
                   'is_active': 'Puede ingresar (activo)'}
         widgets = {
             'username': forms.TextInput(attrs={'class': 'form-control', 'autocomplete': 'off'}),
@@ -85,19 +88,36 @@ class UsuarioForm(forms.ModelForm):
             'last_name': forms.TextInput(attrs={'class': 'form-control'}),
             'email': forms.EmailInput(attrs={'class': 'form-control'}),
             'municipio': forms.Select(attrs={'class': 'form-select'}),
-            'rol': forms.RadioSelect,
+            'municipios_adicionales': forms.CheckboxSelectMultiple,
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
     def __init__(self, *args, actor=None, **kwargs):
+        from . import permisos, roles
         super().__init__(*args, **kwargs)
         self.actor = actor
         self.creando = self.instance.pk is None
-        self.fields['municipio'].queryset = Municipio.objects.filter(activo=True).order_by('orden', 'nombre')
-        self.fields['municipio'].required = True
-        self.fields['municipio'].empty_label = 'Selecciona un municipio'
+        municipios = Municipio.objects.filter(activo=True).order_by('orden', 'nombre')
+        ids = permisos.municipios_ids(actor) if actor is not None else None
+        if ids is not None:
+            municipios = municipios.filter(id__in=ids)
+        self.fields['municipio'].queryset = municipios
+        self.fields['municipio'].required = False
+        self.fields['municipio'].empty_label = 'Sin municipio (solo roles globales)'
+        self.fields['municipios_adicionales'].queryset = municipios
+        self.fields['municipios_adicionales'].required = False
         self.fields['first_name'].required = False
         self.fields['last_name'].required = False
+        self.asignables = {r.codigo: r for r in roles.roles_asignables(actor)} if actor is not None else {}
+        opciones = [(c, r.nombre) for c, r in self.asignables.items()]
+        actual = self.instance.rol if not self.creando else None
+        if actual and actual not in self.asignables:
+            # Rol que el actor no puede conceder: se muestra pero no se puede cambiar ni quitar.
+            opciones.insert(0, (actual, self.instance.get_rol_display()))
+            self.fields['rol'].disabled = True
+        self.fields['rol'].choices = opciones
+        if actual:
+            self.fields['rol'].initial = actual
         if not self.creando:
             for k in ('modo_clave', 'password', 'forzar_cambio'):
                 del self.fields[k]
@@ -115,10 +135,26 @@ class UsuarioForm(forms.ModelForm):
         return activo
 
     def clean(self):
+        from . import roles
+        from .models import Rol
         d = super().clean()
         if self.creando and d.get('modo_clave') == 'manual':
             try:
                 validate_password(d.get('password') or '', User(username=d.get('username', ''), email=d.get('email', '')))
             except forms.ValidationError as e:
                 self.add_error('password', e)
+        codigo = d.get('rol')
+        rol = Rol.objects.filter(codigo=codigo).first()
+        if rol is None:
+            self.add_error('rol', 'Seleccione un rol válido.')
+            return d
+        if not self.fields['rol'].disabled and codigo not in self.asignables:
+            self.add_error('rol', 'No puede asignar un rol con permisos que usted no tiene.')
+        if rol.alcance == Rol.MUNICIPAL and not d.get('municipio'):
+            self.add_error('municipio', 'Este rol trabaja por municipio: seleccione el municipio principal.')
+        if not self.creando:
+            original = User.objects.get(pk=self.instance.pk)
+            if roles.es_ultimo_superadmin(original) and (codigo != 'SUPERADMIN' or not d.get('is_active', True)):
+                self.add_error(None, 'Es la última cuenta activa de Superadministrador GOBS: no se puede '
+                                     'desactivar ni cambiar de rol (se perdería el acceso administrativo).')
         return d

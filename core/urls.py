@@ -8,6 +8,8 @@ urlpatterns = [
     path('', include('accounts.urls')),
     path('', include('muni.urls')),
     path('etl/', include('etl.urls')),
+    path('auditoria/', include('auditoria.urls')),
+    path('caracterizacion/', include('caracterizacion.urls')),
 ]
 
 if settings.DEBUG:

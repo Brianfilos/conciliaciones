@@ -12,25 +12,103 @@ class MotorETL:
         self.proceso = ejecucion.proceso
         self.municipio = self.proceso.municipio
 
-    def ejecutar(self, archivos, filtros=None):
+    def ejecutar(self, archivos, filtros=None, limpiar_insumos=True, consultar_gobs=True):
+        """limpiar_insumos / consultar_gobs = False solo para el reproceso de un radicado
+        (views_cuadre.ReprocesarRadicadoView): no borra los insumos de la carga completa ni trae
+        todo GOBS para un único radicado."""
+        from etl.services import traza_ejecucion as traza
+        reloj = traza.Cronometro()
         self.ejecucion.estado = "EJECUTANDO"
+        self.ejecucion.filtros = {k: str(v) for k, v in (filtros or {}).items() if v}
         self.ejecucion.save()
+        exc, df_enc = None, None
         try:
-            archivos = self._completar_desde_gobs(archivos, filtros or {})
+            manuales = set(archivos or {})
+            if consultar_gobs:
+                archivos = self._completar_desde_gobs(archivos, filtros or {})
+            self._trazar_insumos(archivos, manuales)
             processor = self._get_processor(archivos)
+            self.ejecucion.version_reglas = traza.version_reglas(processor)[:20]
             df_enc, df_det = processor.procesar()
             self._guardar(df_enc, df_det)
+            self._trazar_resultado(df_enc, df_det)
             self.ejecucion.estado = "COMPLETADO"
-        except Exception:
+        except Exception as e:
+            exc = e
             self.ejecucion.estado = "ERROR"
             self.ejecucion.error_log = traceback.format_exc()
         finally:
             self.ejecucion.fecha_fin = timezone.now()
+            self.ejecucion.duracion_ms = reloj.ms()
             self.ejecucion.save()
+            self._registrar_incidencias(exc, df_enc)
+            self._auditar()
             # Los datos ya quedaron en la base: los archivos cargados no se guardan
             # (salvo el juego más reciente de cada proceso, ver services/insumos.py).
-            from etl.services.insumos import limpiar_tras_ejecucion
-            limpiar_tras_ejecucion(self.ejecucion)
+            if limpiar_insumos:
+                from etl.services.insumos import limpiar_tras_ejecucion
+                limpiar_tras_ejecucion(self.ejecucion)
+
+    def _registrar_incidencias(self, exc, df_enc):
+        """Historial de errores e inconsistencias (reporte de errores). Informativo: si falla,
+        la ejecución no cambia de estado."""
+        from etl.services import reporte_errores as rep
+        try:
+            if self.ejecucion.estado == "ERROR":
+                rep.registrar_fallo(self.ejecucion, exc)
+            else:
+                rep.registrar_inconsistencias(self.ejecucion, df_enc)
+            self.ejecucion.resumen = {**(self.ejecucion.resumen or {}),
+                                      "resultado": rep.resultado(self.ejecucion),
+                                      "incidencias": {c["categoria"]: c["n"] for c in rep.resumen_incidencias(self.ejecucion)}}
+            self.ejecucion.save(update_fields=["resumen"])
+        except Exception:  # noqa: BLE001
+            from etl.services import traza_ejecucion as traza
+            traza.logger.exception("Reporte de errores de la ejecución %s", self.ejecucion.pk)
+
+    # La trazabilidad es informativa: si falla, la ejecución sigue (queda en el log técnico).
+    def _trazar_resultado(self, df_enc, df_det):
+        from etl.services import traza_ejecucion as traza
+        try:
+            self.ejecucion.filas_procesadas = int(len(df_enc))
+            self.ejecucion.resumen = traza.resumen(df_enc, df_det, self.proceso)
+        except Exception:  # noqa: BLE001
+            traza.logger.exception("Trazabilidad del resultado de la ejecución %s", self.ejecucion.pk)
+
+    def _trazar_insumos(self, archivos, manuales):
+        from etl.services import traza_ejecucion as traza
+        try:
+            self._trazar_insumos_(archivos, traza)
+        except Exception:  # noqa: BLE001
+            traza.logger.exception("Trazabilidad de insumos de la ejecución %s", self.ejecucion.pk)
+
+    def _trazar_insumos_(self, archivos, traza):
+        huellas, filas_gobs = traza.huellas(archivos)
+        self.ejecucion.archivos = huellas
+        origenes = {h["origen"] for h in huellas}
+        self.ejecucion.origen = "MIXTO" if len(origenes) > 1 else (origenes.pop() if origenes else "")
+        if filas_gobs:
+            self.ejecucion.filas_recibidas = filas_gobs
+
+    def _auditar(self):
+        """Evento de auditoría de la ejecución, escrito después de cerrar la transacción."""
+        from auditoria.models import EventoAuditoria as EA
+        from auditoria.registro import registrar
+        ok = self.ejecucion.estado == "COMPLETADO"
+        ultima = (self.ejecucion.error_log or "").strip().splitlines()[-1:] if not ok else []
+        registrar(None, "etl", "ejecutar", tipo=EA.OPERACION if ok else EA.ERROR,
+                  usuario=self.ejecucion.usuario, municipio=self.municipio, objeto=self.ejecucion,
+                  objeto_repr=f"{self.proceso.nombre} #{self.ejecucion.pk}",
+                  resultado=EA.OK if ok else EA.FALLIDO, ejecucion=self.ejecucion,
+                  origen="SISTEMA" if self.ejecucion.automatico else "APP",
+                  motivo=__import__("etl.services.reporte_errores", fromlist=["_limpiar"])._limpiar(ultima[0] if ultima else "", 300),
+                  detalle={"nuevos": self.ejecucion.registros_nuevos,
+                           "actualizados": self.ejecucion.registros_duplicados,
+                           "duracion_ms": self.ejecucion.duracion_ms,
+                           "origen_datos": self.ejecucion.origen,
+                           "version_reglas": self.ejecucion.version_reglas,
+                           "filtros": self.ejecucion.filtros,
+                           "resumen": {k: v for k, v in (self.ejecucion.resumen or {}).items() if k != "conceptos"}})
 
     def _completar_desde_gobs(self, archivos, filtros):
         """Si el proceso tiene fuente en GOBS, trae declaraciones/actividades de PostgreSQL.
@@ -43,6 +121,13 @@ class MotorETL:
         nota = (f"[Origen GOBS PostgreSQL: {meta['declaraciones']} declaraciones ({rango}) | "
                 f"datos cargados en GOBS al {meta['datos_al']}]")
         self.ejecucion.error_log = nota
+        try:
+            ts = meta.get("datos_al")
+            if ts is not None and not pd.isna(ts):
+                dt = pd.Timestamp(ts).to_pydatetime()
+                self.ejecucion.datos_al = timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+        except Exception:  # noqa: BLE001 - dato informativo
+            pass
         self.ejecucion.save(update_fields=["error_log"])
         return {**datos, **archivos}
 

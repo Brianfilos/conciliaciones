@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Comparar municipios — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_centro' %}">Administración</a> &rsaquo; <span>Comparar municipios</span>{% endblock %}
+{% block content %}
+<div class="adm-head"><div><h1>Comparar municipios</h1>
+  <p>Codificación CIIU y Conceptos SAIMYR lado a lado. Solo lectura: sirve de evidencia, no copia tarifas ni códigos.</p></div></div>
+{% include "administracion/_nav.html" %}
+<form method="get" class="adm-card adm-cmp-form mb-3">
+  <div><label class="form-label small fw-semibold" for="c-a">Municipio de origen</label>
+    <select id="c-a" name="origen" class="form-select">{% for m in municipios %}<option value="{{ m.pk }}" {% if a.pk == m.pk %}selected{% endif %}>{{ m.nombre }}</option>{% endfor %}</select></div>
+  <i class="bi bi-arrow-left-right adm-cmp-ico" aria-hidden="true"></i>
+  <div><label class="form-label small fw-semibold" for="c-b">Municipio de destino</label>
+    <select id="c-b" name="destino" class="form-select">{% for m in municipios %}<option value="{{ m.pk }}" {% if b.pk == m.pk %}selected{% elif not b and forloop.counter == 2 %}selected{% endif %}>{{ m.nombre }}</option>{% endfor %}</select></div>
+  <input type="hidden" name="vista" value="{{ vista }}">
+  <button class="btn btn-primary" type="submit">Comparar</button>
+</form>
+
+{% if res %}
+{% if res.ciiu.identicos %}<div class="causa-card mb-3" style="border-left-color:#9A6400"><b>Las dos codificaciones CIIU son idénticas</b> ({{ res.ciiu.iguales }} códigos con el mismo tipo y tarifa). Conviene confirmar que cada municipio cargó la suya.</div>{% endif %}
+<div class="adm-kpis">
+  <div class="adm-kpi"><span>CIIU en {{ a.nombre }}</span><b>{{ res.ciiu.total_a }}</b></div>
+  <div class="adm-kpi"><span>CIIU en {{ b.nombre }}</span><b>{{ res.ciiu.total_b }}</b></div>
+  <div class="adm-kpi"><span>Iguales</span><b>{{ res.ciiu.iguales }}</b></div>
+  <a class="adm-kpi{% if res.ciiu.distintos %} is-alerta{% endif %}" href="#distintos"><span>Mismo código, distinto tratamiento</span><b>{{ res.ciiu.distintos|length }}</b></a>
+  <div class="adm-kpi"><span>Solo en {{ a.nombre }}</span><b>{{ res.ciiu.solo_a|length }}</b></div>
+  <div class="adm-kpi"><span>Solo en {{ b.nombre }}</span><b>{{ res.ciiu.solo_b|length }}</b></div>
+</div>
+
+<nav class="aud-tabs mb-3" aria-label="Vista">
+  <a class="aud-tab{% if vista == 'ciiu' %} active{% endif %}" href="?origen={{ a.pk }}&destino={{ b.pk }}&vista=ciiu">Codificación CIIU</a>
+  <a class="aud-tab{% if vista == 'conceptos' %} active{% endif %}" href="?origen={{ a.pk }}&destino={{ b.pk }}&vista=conceptos">Conceptos SAIMYR</a>
+</nav>
+
+{% if vista == "conceptos" %}
+<div class="adm-card mb-3"><h2 class="adm-h3">Mismo tratamiento (descripción equivalente) · {{ res.conceptos.pares|length }}</h2>
+<div class="table-responsive adm-scroll"><table class="adm-table"><thead><tr><th>Descripción</th><th>{{ a.nombre }}</th><th>{{ b.nombre }}</th></tr></thead><tbody>
+{% for x in res.conceptos.pares %}<tr><td class="small">{{ x.descripcion|truncatechars:90 }}</td><td class="font-monospace small">{% for c in x.a %}{{ c.codigo }} {% endfor %}</td><td class="font-monospace small">{% for c in x.b %}{{ c.codigo }} {% endfor %}</td></tr>
+{% empty %}<tr><td colspan="3" class="text-muted small">Ninguna descripción coincide.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="adm-card"><h2 class="adm-h3">Solo en {{ a.nombre }} · {{ res.conceptos.solo_a|length }}</h2><div class="adm-scroll">{% for c in res.conceptos.solo_a %}<div class="adm-li"><span class="font-monospace">{{ c.codigo }}</span><span>{{ c.descripcion|truncatechars:70 }}</span></div>{% endfor %}</div></div></div>
+  <div class="col-lg-6"><div class="adm-card"><h2 class="adm-h3">Solo en {{ b.nombre }} · {{ res.conceptos.solo_b|length }}</h2><div class="adm-scroll">{% for c in res.conceptos.solo_b %}<div class="adm-li"><span class="font-monospace">{{ c.codigo }}</span><span>{{ c.descripcion|truncatechars:70 }}</span></div>{% endfor %}</div></div></div>
+</div>
+{% else %}
+<div class="adm-card mb-3" id="distintos"><h2 class="adm-h3">Mismo código, distinto tratamiento</h2>
+<div class="table-responsive adm-scroll"><table class="adm-table"><thead><tr><th>Código</th><th>Descripción</th><th>Tipo · {{ a.nombre }}</th><th>Tipo · {{ b.nombre }}</th><th class="text-end">Tarifa · {{ a.nombre }}</th><th class="text-end">Tarifa · {{ b.nombre }}</th></tr></thead><tbody>
+{% for x in res.ciiu.distintos %}<tr><td class="font-monospace">{{ x.codigo }}</td><td class="small">{{ x.descripcion|truncatechars:70 }}</td><td class="{% if x.dif_tipo %}dif-pos{% endif %} small">{{ x.tipo_a|default:"—" }}</td><td class="{% if x.dif_tipo %}dif-pos{% endif %} small">{{ x.tipo_b|default:"—" }}</td><td class="text-end cifra {% if x.dif_tarifa %}dif-pos{% endif %}">{{ x.tarifa_a|default_if_none:"—" }}</td><td class="text-end cifra {% if x.dif_tarifa %}dif-pos{% endif %}">{{ x.tarifa_b|default_if_none:"—" }}</td></tr>
+{% empty %}<tr><td colspan="6" class="text-muted small">Ningún código compartido difiere.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="row g-3">
+  <div class="col-lg-6"><div class="adm-card"><h2 class="adm-h3">Solo en {{ a.nombre }} · {{ res.ciiu.solo_a|length }}</h2><div class="adm-scroll">{% for c in res.ciiu.solo_a %}<div class="adm-li"><span class="font-monospace">{{ c.codigo }}</span><span>{{ c.get_tipo_display|default:"sin tipo" }}{% if c.tarifa is not None %} · {{ c.tarifa }} ‰{% endif %}</span></div>{% empty %}<p class="small text-muted mb-0">Ninguno.</p>{% endfor %}</div></div></div>
+  <div class="col-lg-6"><div class="adm-card"><h2 class="adm-h3">Solo en {{ b.nombre }} · {{ res.ciiu.solo_b|length }}</h2><div class="adm-scroll">{% for c in res.ciiu.solo_b %}<div class="adm-li"><span class="font-monospace">{{ c.codigo }}</span><span>{{ c.get_tipo_display|default:"sin tipo" }}{% if c.tarifa is not None %} · {{ c.tarifa }} ‰{% endif %}</span></div>{% empty %}<p class="small text-muted mb-0">Ninguno.</p>{% endfor %}</div></div></div>
+</div>
+{% endif %}
+{% elif a and b %}<p class="small text-muted">Elija dos municipios distintos.</p>{% endif %}
+{% endblock %}

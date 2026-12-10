@@ -1,0 +1,42 @@
+# EJEMPLO (no se aplica solo). HTTPS terminado en Nginx para cuadraica.gobs.com.co.
+# Requisitos antes de activar en Django SECURE_SSL_REDIRECT=True:
+#   1. Este bloque 443 activo con certificado válido (p. ej. certbot) y el bloque 80 redirigiendo.
+#   2. proxy_set_header X-Forwarded-Proto https  (Django usa SECURE_PROXY_SSL_HEADER para saber que es HTTPS;
+#      sin esta cabecera, SECURE_SSL_REDIRECT=True produce un bucle de redirección).
+#   3. Verificar:  curl -sI http://cuadraica.gobs.com.co/login/  -> 301 a https
+#                  curl -sI https://cuadraica.gobs.com.co/login/ -> 200 con Strict-Transport-Security
+# Rutas de certificados: las que haya creado certbot en el servidor (no se inventan aquí).
+
+server {
+    listen 80;
+    server_name cuadraica.gobs.com.co;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name cuadraica.gobs.com.co;
+
+    ssl_certificate     /etc/letsencrypt/live/cuadraica.gobs.com.co/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/cuadraica.gobs.com.co/privkey.pem;
+
+    location /static/ {
+        alias /home/ubuntu/app-conciliaciones/staticfiles/;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location /media/ {
+        alias /home/ubuntu/app-conciliaciones/media/;
+    }
+
+    location / {
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+        client_max_body_size 50M;
+        proxy_read_timeout   120s;
+    }
+}

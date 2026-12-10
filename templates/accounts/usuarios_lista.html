@@ -27,6 +27,7 @@
     <div class="text-muted small">{{ usuarios|length }} de {{ total }} usuarios</div>
   </div>
   <div class="d-flex gap-2 flex-wrap">
+    <a href="{% url 'admin_roles' %}" class="btn btn-outline-secondary"><i class="bi bi-ui-checks-grid me-1"></i>Roles y permisos</a>
     <a href="{% url 'config_correo' %}" class="btn btn-outline-secondary"><i class="bi bi-envelope-paper me-1"></i>Correo de reportes</a>
     <a href="{% url 'usuario_nuevo' %}" class="btn btn-primary"><i class="bi bi-person-plus me-1"></i>Nuevo usuario</a>
   </div>
@@ -47,33 +48,42 @@
     <option value="activos" {% if f.estado == 'activos' %}selected{% endif %}>Solo activos</option>
     <option value="inactivos" {% if f.estado == 'inactivos' %}selected{% endif %}>Solo inactivos</option>
   </select>
+  <select name="acceso" class="form-select" onchange="this.form.submit()" aria-label="Último acceso">
+    <option value="">Cualquier último acceso</option>
+    <option value="7" {% if f.acceso == '7' %}selected{% endif %}>Últimos 7 días</option>
+    <option value="30" {% if f.acceso == '30' %}selected{% endif %}>Últimos 30 días</option>
+    <option value="90" {% if f.acceso == '90' %}selected{% endif %}>Últimos 90 días</option>
+    <option value="mas90" {% if f.acceso == 'mas90' %}selected{% endif %}>Hace más de 90 días</option>
+    <option value="nunca" {% if f.acceso == 'nunca' %}selected{% endif %}>Nunca ha ingresado</option>
+  </select>
   <button class="btn btn-outline-secondary">Buscar</button>
 </form>
 
 <div class="us-card"><div class="table-responsive">
 <table class="us-table">
   <thead><tr>
-    <th>Usuario</th><th class="us-hide-sm">Municipio</th><th>Rol</th><th>Estado</th><th class="us-hide-sm">Último ingreso</th><th></th>
+    <th>Usuario</th><th class="us-hide-sm">Municipio</th><th>Rol</th><th>Estado</th><th class="us-hide-sm">Último ingreso</th><th class="us-hide-sm">Última actividad</th><th></th>
   </tr></thead>
   <tbody>
   {% for u in usuarios %}
     <tr>
       <td>
-        <div class="us-name">{{ u.get_full_name|default:u.username }}{% if u.is_superuser %} <span class="us-badge us-warn">Superusuario</span>{% endif %}</div>
+        <div class="us-name">{{ u.get_full_name|default:u.username }}{% if u.is_superuser %} <span class="us-badge us-warn" title="Superusuario técnico de Django">Superusuario técnico</span>{% endif %}</div>
         <div class="us-mail">{{ u.username }} · {{ u.email }}</div>
       </td>
-      <td class="us-hide-sm">{{ u.municipio.nombre|default:"—" }}</td>
-      <td><span class="us-badge us-rol">{{ u.get_rol_display }}</span></td>
+      <td class="us-hide-sm">{{ u.municipio.nombre|default:"Todos" }}{% for m in u.municipios_adicionales.all %}<div class="us-mail">+ {{ m.nombre }}</div>{% endfor %}</td>
+      <td><span class="us-badge us-rol">{{ u.rol_nombre }}</span></td>
       <td>
         {% if u.is_active %}<span class="us-badge us-on">Activo</span>{% else %}<span class="us-badge us-off">Inactivo</span>{% endif %}
         {% if u.debe_cambiar_password %}<span class="us-badge us-warn" title="Debe elegir una contraseña nueva al ingresar">Clave pendiente</span>{% endif %}
       </td>
       <td class="us-hide-sm text-muted">{{ u.last_login|date:"d/m/Y H:i"|default:"Nunca" }}</td>
+      <td class="us-hide-sm text-muted">{{ u.ultima_actividad|date:"d/m/Y H:i"|default:"—" }}</td>
       <td>
         <div class="us-acts">
           <a href="{% url 'usuario_editar' u.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil me-1"></i>Editar</a>
           <form method="post" action="{% url 'usuario_accion' u.pk %}" class="m-0"
-                onsubmit="return confirm('¿Enviar una contraseña temporal a {{ u.email }}?');">
+                data-confirmar="¿Enviar una contraseña temporal a {{ u.email }}?" data-confirmar-boton="Enviar" data-confirmar-tono="primario">
             {% csrf_token %}<input type="hidden" name="accion" value="temporal">
             <button class="btn btn-sm btn-outline-primary" title="Envía una contraseña temporal al correo"><i class="bi bi-key me-1"></i>Clave</button>
           </form>
@@ -81,7 +91,7 @@
       </td>
     </tr>
   {% empty %}
-    <tr><td colspan="6" class="text-center text-muted py-5">No hay usuarios con esos filtros.</td></tr>
+    <tr><td colspan="7" class="text-center text-muted py-5">No hay usuarios con esos filtros.</td></tr>
   {% endfor %}
   </tbody>
 </table>

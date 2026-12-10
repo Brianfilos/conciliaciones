@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Control de cuadre — {{ proceso.nombre }}{% endblock %}
+{% block breadcrumb %}
+ &rsaquo; <a href="{% url 'dashboard' proceso.id %}">{{ proceso.nombre }}</a>
+ &rsaquo; <span>Control de cuadre</span>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+  <div>
+    <h1 class="h4 fw-bold mb-1">Control de cuadre</h1>
+    <p class="text-muted small mb-0">
+      Compara la suma de los conceptos de cada radicado con el total de la declaración (renglón 40, o el saldo a favor del renglón 34).
+      Los radicados que no están cuadrados <strong>no salen</strong> en el archivo SAIMYR ni en los envíos por correo.
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'cuadre_soluciones' proceso.id %}" class="btn btn-sm btn-primary">
+      <i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Soluciones sugeridas
+    </a>
+    <a href="?estado={{ estado }}&q={{ q|urlencode }}&format=excel" class="btn btn-sm btn-outline-success">
+      <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>Descargar informe
+    </a>
+  </div>
+</div>
+
+<div class="cuadre-resumen mb-3" role="list">
+  <a role="listitem" href="?estado={{ PENDIENTES }}" class="cuadre-kpi{% if estado == PENDIENTES %} is-active{% endif %}">
+    <span class="cuadre-kpi-n">{{ resumen.DESCUADRADO|add:resumen.PENDIENTE_HOMOLOGACION|add:resumen.PENDIENTE_VALIDACION|add:resumen.ERROR }}</span>
+    <span class="cuadre-kpi-t">Por resolver</span>
+  </a>
+  {% for codigo, nombre in estados.items %}
+  <a role="listitem" href="?estado={{ codigo }}" class="cuadre-kpi{% if estado == codigo %} is-active{% endif %}">
+    <span class="cuadre-kpi-n">{{ resumen|get_item:codigo }}</span>
+    <span class="cuadre-kpi-t"><span class="cuadre-badge cuadre-{{ codigo|lower }}">{{ nombre }}</span></span>
+  </a>
+  {% endfor %}
+</div>
+
+<form method="get" class="d-flex flex-wrap gap-2 align-items-center mb-2">
+  <input type="hidden" name="estado" value="{{ estado }}">
+  <div class="input-group input-group-sm" style="max-width:260px;">
+    <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+    <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Radicado" aria-label="Buscar radicado">
+  </div>
+  <button class="btn btn-sm btn-primary" type="submit">Buscar</button>
+  <span class="small text-muted ms-auto">{{ page_obj.paginator.count }} radicado{{ page_obj.paginator.count|pluralize }}</span>
+</form>
+
+<div class="card shadow-sm">
+  <div class="table-responsive tabla-fija">
+    <table class="table table-sm table-hover mb-0 align-middle dashboard-table">
+      <thead>
+        <tr>
+          <th>Radicado</th>
+          <th>Estado de pago</th>
+          <th>Cuadre</th>
+          <th class="text-end">Esperado</th>
+          <th class="text-end">Conceptos</th>
+          <th class="text-end">Diferencia</th>
+          <th>Origen de la inconsistencia</th>
+          <th>Acción recomendada</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in filas %}
+        <tr>
+          <td class="font-monospace small">
+            <a href="{% url 'cuadre_detalle' proceso.id f.enc.consecutivo_cxc %}" title="Ver el detalle y la trazabilidad del radicado">{{ f.enc.consecutivo_cxc }}</a>
+          </td>
+          {% include "dashboard/_td_estado_pago.html" with estado=f.enc.estado_pago %}
+          <td><span class="cuadre-badge cuadre-{{ f.estado|lower }}">{{ estados|get_item:f.estado }}</span></td>
+          <td class="text-end small cifra">{% if f.c.esperado is not None %}{% if f.c.esperado < 0 %}−{% endif %}$ {{ f.c.esperado|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+          <td class="text-end small cifra">{% if f.c.procesado is not None %}{% if f.c.procesado < 0 %}−{% endif %}$ {{ f.c.procesado|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+          <td class="text-end small cifra {% if f.c.diferencia and f.c.diferencia > 0 %}dif-pos{% elif f.c.diferencia and f.c.diferencia < 0 %}dif-neg{% endif %}">{% if f.c.diferencia is not None %}{% if f.c.diferencia > 0 %}+{% elif f.c.diferencia < 0 %}−{% endif %}$ {{ f.c.diferencia|absoluto|floatformat:"0g" }}{% else %}—{% endif %}</td>
+          <td class="small">
+            {% if f.principal %}
+            <span class="origen-badge origen-{{ f.principal.origen|lower }}">{{ f.principal.origen_txt }}</span>
+            <div class="text-muted mt-1">{{ f.principal.causa|truncatechars:140 }}</div>
+            {% if f.causas|length > 1 %}<div class="text-muted">+ {{ f.causas|length|add:"-1" }} causa{{ f.causas|length|add:"-1"|pluralize }} más</div>{% endif %}
+            {% endif %}
+          </td>
+          <td class="small">
+            {% if f.principal %}{{ f.principal.accion|truncatechars:150 }}
+            <div><a href="{% url 'cuadre_detalle' proceso.id f.enc.consecutivo_cxc %}">Ver detalle &rarr;</a></div>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="text-center text-muted py-4">No hay radicados en este estado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if page_obj.has_other_pages %}
+<nav class="mt-2" aria-label="Paginación"><ul class="pagination pagination-sm mb-0">
+  {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?estado={{ estado }}&q={{ q|urlencode }}&page={{ page_obj.previous_page_number }}">Anterior</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+  {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?estado={{ estado }}&q={{ q|urlencode }}&page={{ page_obj.next_page_number }}">Siguiente</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% endblock %}

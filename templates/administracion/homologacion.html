@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% load etl_extras %}
+{% block title %}Homologación #{{ h.pk }} — Administración{% endblock %}
+{% block breadcrumb %} &rsaquo; <a href="{% url 'admin_homologaciones' %}">Homologaciones</a> &rsaquo; <span>#{{ h.pk }}</span>{% endblock %}
+{% block content %}
+<div class="adm-head">
+  <div>
+    <a href="{% url 'admin_homologaciones' %}" class="small text-decoration-none">&larr; Homologaciones</a>
+    <h1 class="mt-1">{{ h.titulo }}</h1>
+    <div class="d-flex flex-wrap gap-2 align-items-center small">
+      <span class="adm-estado adm-h-{{ h.estado|lower }}">{{ h.get_estado_display }}</span>
+      <span class="conf-badge conf-{{ h.confianza|lower }}">{{ h.confianza|humano }}</span>
+      <span class="text-muted">{{ h.municipio.nombre }} · {{ h.get_tipo_display }} · {{ h.objeto }} · propuesta {{ h.propuesta }}</span>
+    </div>
+  </div>
+  {% if h.proceso %}<div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="{% url 'cuadre_soluciones' h.proceso.id %}?simular=1#p-{{ h.propuesta }}" data-cargando="Simulando…"><i class="bi bi-flask me-1" aria-hidden="true"></i>Simular corrección</a></div>{% endif %}
+</div>
+{% include "administracion/_nav.html" %}
+
+<ol class="adm-pasos" aria-label="Ciclo de la homologación">
+  <li class="is-hecho"><b>Solicitada</b><span>{{ h.solicitado_por.username }} · {{ h.solicitado_en|date:"d/m/Y H:i" }}</span></li>
+  <li class="{% if h.estado == 'RECHAZADA' %}is-rechazo{% elif h.decidido_por %}is-hecho{% else %}is-actual{% endif %}"><b>{% if h.estado == 'RECHAZADA' %}Rechazada{% else %}Aprobada{% endif %}</b><span>{% if h.decidido_por %}{{ h.decidido_por.username }} · {{ h.decidido_en|date:"d/m/Y H:i" }}{% else %}Pendiente{% endif %}</span></li>
+  <li class="{% if h.aplicado_por %}is-hecho{% elif h.estado == 'APROBADA' %}is-actual{% endif %}"><b>Aplicada y reprocesada</b><span>{% if h.aplicado_por %}{{ h.aplicado_por.username }} · {{ h.aplicado_en|date:"d/m/Y H:i" }}{% else %}Pendiente{% endif %}</span></li>
+</ol>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="adm-card mb-3">
+      <h2 class="adm-h3">Evidencia</h2>
+      <div class="adm-pre">{{ h.evidencia|default:"Sin evidencia registrada."|linebreaksbr }}</div>
+      {% if prop.validaciones %}<div class="small mt-2"><strong>Qué validar:</strong> {{ prop.validaciones|join:" " }}</div>{% endif %}
+      {% if prop.riesgos %}<div class="small mt-1"><strong>Riesgo:</strong> {{ prop.riesgos }}</div>{% endif %}
+      {% if h.observaciones %}<h3 class="adm-h4 mt-3">Observaciones</h3><div class="adm-pre">{{ h.observaciones|linebreaksbr }}</div>{% endif %}
+    </div>
+
+    {% if h.tipo == "CIIU" %}
+    <div class="adm-card mb-3">
+      <h2 class="adm-h3">El código {{ h.objeto }} en otros municipios</h2>
+      <p class="small text-muted">Referencia para la decisión. La clasificación y la tarifa de {{ h.municipio.nombre }} las define su norma: no se copian.</p>
+      <table class="adm-table"><thead><tr><th>Municipio</th><th>Tipo</th><th class="text-end">Tarifa</th><th>Descripción</th></tr></thead><tbody>
+      {% for r in referencias %}<tr><td>{{ r.municipio.nombre }}</td><td>{{ r.get_tipo_display|default:"—" }}</td><td class="text-end cifra">{{ r.tarifa|default_if_none:"—" }}</td><td class="small">{{ r.descripcion|truncatechars:80 }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-muted small">Ningún otro municipio tiene el código {{ h.objeto }}.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+
+    {% if h.resultado %}
+    <div class="adm-card mb-3">
+      <h2 class="adm-h3">Resultado antes y después</h2>
+      {% if h.resultado.ejecucion %}
+      <div class="adm-kpis adm-kpis-sm">
+        <div class="adm-kpi"><span>Radicados reprocesados</span><b>{{ h.resultado.radicados }}</b></div>
+        <div class="adm-kpi"><span>Cuadrados antes</span><b>{{ h.resultado.cuadrados_antes }}</b></div>
+        <div class="adm-kpi"><span>Cuadrados después</span><b>{{ h.resultado.cuadrados_despues }}</b></div>
+        <a class="adm-kpi" href="{% url 'resultado_ejecucion' h.resultado.ejecucion %}"><span>Ejecución</span><b>#{{ h.resultado.ejecucion }}</b></a>
+      </div>
+      <div class="table-responsive mt-2"><table class="adm-table"><thead><tr><th>Radicado</th><th>Antes</th><th class="text-end">Diferencia</th><th>Después</th><th class="text-end">Diferencia</th></tr></thead><tbody>
+      {% for f in h.resultado.filas %}<tr><td>{% if h.proceso %}<a href="{% url 'cuadre_detalle' h.proceso.id f.radicado %}">{{ f.radicado }}</a>{% else %}{{ f.radicado }}{% endif %}</td><td class="small">{{ f.antes|humano }}</td><td class="text-end cifra small">{{ f.dif_antes|default_if_none:"—"|floatformat:"0g" }}</td><td class="small">{{ f.despues|humano }}</td><td class="text-end cifra small">{{ f.dif_despues|default_if_none:"—"|floatformat:"0g" }}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}<p class="small mb-0">{{ h.resultado.reproceso|default:"No había radicados afectados." }}</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if afectados %}
+    <div class="adm-card mb-3">
+      <h2 class="adm-h3">Radicados afectados hoy ({{ afectados|length }})</h2>
+      <div class="small">{% for r in afectados|slice:":60" %}{% if h.proceso %}<a href="{% url 'cuadre_detalle' h.proceso.id r %}">{{ r }}</a>{% else %}{{ r }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if afectados|length > 60 %} …{% endif %}</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-5">
+    {% if h.estado == "SOLICITADA" %}
+      {% if puede_aprobar %}
+      <form method="post" class="adm-card mb-3" data-confirmar="Se aprueba con estos datos. Todavía no cambia la parametrización: eso ocurre al aplicar." data-confirmar-boton="Aprobar" data-confirmar-tono="primario">
+        {% csrf_token %}<input type="hidden" name="accion" value="aprobar">
+        <h2 class="adm-h3">Aprobar</h2>
+        {% if h.tipo == "CIIU" %}
+        <label class="form-label small fw-semibold" for="a-tipo">Clasificación en {{ h.municipio.nombre }}</label>
+        <select id="a-tipo" name="tipo" class="form-select mb-2" required><option value="">Seleccione…</option>{% for k, n in tipos_ciiu %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+        <label class="form-label small fw-semibold" for="a-tarifa">Tarifa por mil (según la norma de {{ h.municipio.nombre }})</label>
+        <input id="a-tarifa" name="tarifa" class="form-control mb-2" inputmode="decimal" placeholder="Opcional">
+        <label class="form-label small fw-semibold" for="a-desc">Descripción oficial</label>
+        <input id="a-desc" name="descripcion" class="form-control mb-2" maxlength="300">
+        {% else %}
+        <p class="small text-muted">Códigos SAIMYR de {{ h.municipio.nombre }} que ya existen en sus Conceptos. Si no existen, cárguelos primero en <a href="{% url 'cargar_conceptos' h.municipio.codigo %}">Conceptos tributarios</a>.</p>
+        <label class="form-label small fw-semibold" for="a-signo">Signo</label>
+        <select id="a-signo" name="signo" class="form-select mb-2"><option value="-1">Resta (−)</option><option value="1">Suma (+)</option></select>
+        <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="a-rep" name="reparto" checked><label class="form-check-label small" for="a-rep">Repartir por tipo de actividad (I / C / S) en proporción al ICA</label></div>
+        <datalist id="conceptos-mun">{% for c in conceptos %}<option value="{{ c.codigo }}">{{ c.descripcion }}</option>{% endfor %}</datalist>
+        <div class="row g-2 mb-2">{% for t in "ICS" %}<div class="col-4"><label class="form-label small" for="a-c{{ t }}">Código {{ t }}</label><input id="a-c{{ t }}" name="codigo_{{ t }}" class="form-control" list="conceptos-mun"></div>{% endfor %}</div>
+        <label class="form-label small" for="a-cod">Código único (sin reparto)</label>
+        <input id="a-cod" name="codigo" class="form-control mb-2" list="conceptos-mun">
+        {% endif %}
+        <label class="form-label small fw-semibold" for="a-ref">Municipio de referencia</label>
+        <select id="a-ref" name="municipio_referencia" class="form-select mb-2"><option value="">Ninguno</option>{% for m in municipios %}{% if m.pk != h.municipio_id %}<option value="{{ m.pk }}">{{ m.nombre }}</option>{% endif %}{% endfor %}</select>
+        <label class="form-label small fw-semibold" for="a-ev">Evidencia que sustenta la decisión</label>
+        <textarea id="a-ev" name="evidencia" class="form-control mb-2" rows="3" required minlength="20" placeholder="Acuerdo, resolución o concepto de Hacienda que define la clasificación."></textarea>
+        <label class="form-label small" for="a-obs">Observaciones</label>
+        <textarea id="a-obs" name="observaciones" class="form-control mb-3" rows="2"></textarea>
+        <button class="btn btn-primary w-100" type="submit">Aprobar</button>
+      </form>
+      {% else %}
+      <div class="adm-card mb-3 small text-muted">La aprobación está reservada a usuarios autorizados (Superadministrador GOBS).</div>
+      {% endif %}
+    {% endif %}
+
+    {% if h.estado == "APROBADA" %}
+    <div class="adm-card mb-3">
+      <h2 class="adm-h3">Aplicar</h2>
+      <dl class="adm-dl">{% for k, v in h.parametros.items %}<dt>{{ k|capfirst }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+      <p class="small text-muted">{% if h.tipo == "CIIU" %}Crea el código {{ h.objeto }} en la Codificación CIIU de {{ h.municipio.nombre }}{% else %}Activa la regla del renglón {{ h.objeto }} en el procesador de {{ h.municipio.nombre }}{% endif %} y reprocesa {{ afectados|length }} radicado{{ afectados|length|pluralize }} afectado{{ afectados|length|pluralize }}. Queda en Auditoría con el antes y el después.</p>
+      {% if puede_aplicar %}
+      <form method="post" data-confirmar="Se actualiza la parametrización de {{ h.municipio.nombre }} y se reprocesan {{ afectados|length }} radicado(s). Escriba APLICAR para confirmar." data-confirmar-escribir="APLICAR" data-confirmar-boton="Aplicar">
+        {% csrf_token %}<input type="hidden" name="accion" value="aplicar">
+        <button class="btn btn-primary w-100" type="submit" data-cargando="Aplicando…">Aplicar y reprocesar</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if h.estado in "SOLICITADA APROBADA" and puede_aprobar %}
+    <form method="post" class="adm-card mb-3" data-confirmar="Se rechaza la propuesta. Queda en el historial con su motivo." data-confirmar-boton="Rechazar">
+      {% csrf_token %}<input type="hidden" name="accion" value="rechazar">
+      <h2 class="adm-h3">Rechazar</h2>
+      <textarea name="observaciones" class="form-control mb-2" rows="2" required minlength="10" placeholder="Motivo del rechazo" aria-label="Motivo del rechazo"></textarea>
+      <button class="btn btn-outline-danger w-100" type="submit">Rechazar</button>
+    </form>
+    {% endif %}
+
+    {% if h.estado == "APLICADA" and h.tipo == "RENGLON" and puede_aplicar %}
+    <form method="post" class="adm-card mb-3" data-confirmar="La regla deja de usarse en los próximos procesamientos. Los radicados ya procesados no cambian hasta reprocesarlos." data-confirmar-boton="Revertir">
+      {% csrf_token %}<input type="hidden" name="accion" value="revertir">
+      <h2 class="adm-h3">Revertir regla</h2>
+      <textarea name="observaciones" class="form-control mb-2" rows="2" required minlength="10" placeholder="Motivo de la reversión" aria-label="Motivo de la reversión"></textarea>
+      <button class="btn btn-outline-secondary w-100" type="submit">Revertir</button>
+    </form>
+    {% endif %}
+
+    <div class="adm-card">
+      <h2 class="adm-h3">Historial</h2>
+      {% for ev in historial %}<div class="adm-ev d-block"><span class="adm-ev-t">{{ ev.fecha|date:"d/m/Y H:i" }}</span> <b>{{ ev.usuario.username|default:"sistema" }}</b> · {{ ev.accion|humano }}{% if ev.resultado != "OK" %} <span class="adm-estado adm-error">{{ ev.get_resultado_display }}</span>{% endif %}{% if ev.motivo %}<div class="small text-muted">{{ ev.motivo }}</div>{% endif %}</div>
+      {% empty %}<p class="small text-muted mb-0">Sin eventos.</p>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

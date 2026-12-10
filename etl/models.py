@@ -3,7 +3,8 @@ from django.conf import settings
 
 
 class Proceso(models.Model):
-    municipio = models.ForeignKey("muni.Municipio", on_delete=models.CASCADE, related_name="procesos")
+    # PROTECT: borrar un municipio o un proceso con datos no debe arrastrar CXC ni ejecuciones.
+    municipio = models.ForeignKey("muni.Municipio", on_delete=models.PROTECT, related_name="procesos")
     codigo = models.CharField(max_length=30)
     nombre = models.CharField(max_length=100)
     descripcion = models.TextField(blank=True)
@@ -43,8 +44,10 @@ class Ejecucion(models.Model):
         ("PENDIENTE", "Pendiente"), ("EJECUTANDO", "Ejecutando"),
         ("COMPLETADO", "Completado"), ("ERROR", "Error"),
     ]
-    proceso = models.ForeignKey(Proceso, on_delete=models.CASCADE, related_name="ejecuciones")
-    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT, related_name="ejecuciones")
+    # PROTECT: borrar un usuario no debe borrar sus ejecuciones (ni, en cascada, las CXC que
+    # crearon). A un usuario que ya no trabaja se le desactiva.
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     fecha_inicio = models.DateTimeField(auto_now_add=True)
     fecha_fin = models.DateTimeField(null=True, blank=True)
     estado = models.CharField(max_length=15, choices=ESTADO_CHOICES, default="PENDIENTE")
@@ -54,8 +57,30 @@ class Ejecucion(models.Model):
     # True cuando la disparó el bot nocturno de SOFINET, no una persona desde "Ejecutar proceso"
     automatico = models.BooleanField(default=False)
 
+    # ── Trazabilidad (ver CUADRAICA_Claude_Markdown/TRAZABILIDAD.md) ─────────
+    # Identificador estable para relacionar la ejecución con eventos, exportaciones e informes.
+    uuid = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    origen = models.CharField(max_length=10, blank=True)          # GOBS | ARCHIVO | MIXTO
+    filtros = models.JSONField(default=dict, blank=True)           # rango de fechas pedido
+    datos_al = models.DateTimeField(null=True, blank=True)         # corte de los datos en GOBS
+    # [{campo, nombre, sha256, bytes}] o, para GOBS, {campo, filas, huella} (huella de contenido)
+    archivos = models.JSONField(default=list, blank=True)
+    filas_recibidas = models.IntegerField(null=True, blank=True)
+    filas_procesadas = models.IntegerField(null=True, blank=True)
+    filas_rechazadas = models.IntegerField(null=True, blank=True)
+    duracion_ms = models.IntegerField(null=True, blank=True)
+    version_reglas = models.CharField(max_length=20, blank=True)  # huella del código del procesador
+    # Totales, conceptos generados, control de cuadre, CIIU sin clasificar… (sin datos personales)
+    resumen = models.JSONField(default=dict, blank=True)
+
     class Meta:
         ordering = ["-fecha_inicio"]
+
+    def save(self, *args, **kwargs):
+        if self.uuid is None:
+            import uuid as _uuid
+            self.uuid = _uuid.uuid4()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.proceso} - {self.fecha_inicio:%d/%m/%Y %H:%M} - {self.estado}"
@@ -69,8 +94,8 @@ class InsumoEjecucion(models.Model):
 
 
 class EncabezadoCXC(models.Model):
-    proceso = models.ForeignKey(Proceso, on_delete=models.CASCADE, related_name="encabezados")
-    ejecucion = models.ForeignKey(Ejecucion, on_delete=models.CASCADE, related_name="encabezados")
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT, related_name="encabezados")
+    ejecucion = models.ForeignKey(Ejecucion, on_delete=models.PROTECT, related_name="encabezados")
     consecutivo_cxc = models.CharField(max_length=20, db_index=True)
     consecutivo_original = models.CharField(max_length=20, blank=True)
     tipo_documento = models.CharField(max_length=10, blank=True)
@@ -137,7 +162,7 @@ class EnvioMunicipio(models.Model):
     SAIMYR). Se guarda por (proceso, consecutivo) y no contra el EncabezadoCXC para que
     sobreviva a «Limpiar proceso» y a las recargas de GOBS. Solo cuenta el primer envío."""
     ORIGEN_CHOICES = [("ARCHIVO", "Carpeta ENVIADOS (carga inicial)"), ("EXPORT", "Exportación desde la app")]
-    proceso = models.ForeignKey(Proceso, on_delete=models.CASCADE, related_name="envios_municipio")
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT, related_name="envios_municipio")
     consecutivo_cxc = models.CharField(max_length=20)
     fecha = models.DateTimeField()
     origen = models.CharField(max_length=10, choices=ORIGEN_CHOICES, default="EXPORT")
@@ -178,3 +203,104 @@ class ConfiguracionEnvio(models.Model):
 
     def __str__(self):
         return "Configuración del correo de reportes"
+
+
+class IncidenciaEjecucion(models.Model):
+    """Error, rechazo o inconsistencia detectada en una ejecución. Historial: no se edita ni se
+    borra al reprocesar (cada ejecución guarda las suyas). Sin datos personales del contribuyente:
+    radicado, valores y códigos. El detalle técnico (traceback) solo lo ven superusuarios."""
+    CATEGORIAS = [
+        ("CONEXION_GOBS", "Error de conexión con GOBS"),
+        ("CONEXION_SOFINET", "Error de conexión con SOFINET"),
+        ("ARCHIVO_INCORRECTO", "Archivo incorrecto"),
+        ("ESTRUCTURA_INVALIDA", "Estructura de archivo inválida"),
+        ("COLUMNAS_FALTANTES", "Columnas faltantes"),
+        ("CAMPOS_VACIOS", "Campos obligatorios vacíos"),
+        ("DATOS_INVALIDOS", "Datos inválidos"),
+        ("CIIU_NO_HOMOLOGADO", "CIIU no homologados"),
+        ("SAIMYR_FALTANTE", "Conceptos SAIMYR faltantes"),
+        ("INCONSISTENCIA_DECLARACION", "Inconsistencias en declaraciones"),
+        ("PROCESAMIENTO_ETL", "Errores de procesamiento ETL"),
+        ("BASE_DATOS", "Errores de base de datos"),
+        ("CONCILIACION", "Errores de conciliación"),
+        ("EXPORTACION", "Errores de exportación"),
+        ("ENVIO_CORREO", "Errores de envío por correo"),
+        ("INTERNO", "Errores internos del aplicativo"),
+    ]
+    SEVERIDADES = [("CRITICO", "Crítico"), ("ADVERTENCIA", "Advertencia")]
+
+    ejecucion = models.ForeignKey(Ejecucion, on_delete=models.PROTECT, related_name="incidencias")
+    categoria = models.CharField(max_length=30, choices=CATEGORIAS, db_index=True)
+    severidad = models.CharField(max_length=12, choices=SEVERIDADES, default="ADVERTENCIA")
+    fila_origen = models.IntegerField(null=True, blank=True)
+    radicado = models.CharField(max_length=30, blank=True, db_index=True)
+    vigencia = models.CharField(max_length=10, blank=True)
+    periodo = models.CharField(max_length=20, blank=True)
+    concepto = models.CharField(max_length=30, blank=True)
+    ciiu = models.CharField(max_length=10, blank=True)
+    campo = models.CharField(max_length=80, blank=True)
+    valor_recibido = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    valor_esperado = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    diferencia = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    descripcion = models.TextField()
+    origen = models.CharField(max_length=40, blank=True)   # origen_cuadre.ORIGENES (texto)
+    accion = models.TextField(blank=True)
+    detalle_tecnico = models.TextField(blank=True)          # solo superusuarios
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["ejecucion_id", "id"]
+        indexes = [models.Index(fields=["categoria", "ejecucion"])]
+
+    def __str__(self):
+        return f"#{self.ejecucion_id} {self.get_categoria_display()} {self.radicado}"
+
+
+class Homologacion(models.Model):
+    """
+    Propuesta de homologación tributaria y su ciclo: solicitada → aprobada / rechazada → aplicada.
+
+    Nada se aplica sin la decisión de un usuario autorizado (homologaciones__aprobar /
+    homologaciones__ejecutar). Los datos de la regla (tipo CIIU, códigos SAIMYR) los digita
+    quien aprueba con su evidencia: no se copian de otro municipio ni se inventan.
+    Historial protegido: no se elimina (PROTECT y sin vista de borrado).
+    """
+    CIIU, RENGLON = "CIIU", "RENGLON"
+    TIPOS = [(CIIU, "Clasificación CIIU"), (RENGLON, "Concepto SAIMYR para un renglón")]
+    SOLICITADA, APROBADA, RECHAZADA, APLICADA, REVERTIDA = "SOLICITADA", "APROBADA", "RECHAZADA", "APLICADA", "REVERTIDA"
+    ESTADOS = [(SOLICITADA, "Solicitada"), (APROBADA, "Aprobada, sin aplicar"), (RECHAZADA, "Rechazada"),
+               (APLICADA, "Aplicada"), (REVERTIDA, "Revertida")]
+    ABIERTAS = (SOLICITADA, APROBADA)
+
+    municipio = models.ForeignKey("muni.Municipio", on_delete=models.PROTECT, related_name="homologaciones")
+    proceso = models.ForeignKey(Proceso, on_delete=models.PROTECT, null=True, blank=True, related_name="homologaciones")
+    propuesta = models.CharField(max_length=30, db_index=True)     # id en simulacion_caldas.PROPUESTAS
+    tipo = models.CharField(max_length=10, choices=TIPOS)
+    objeto = models.CharField(max_length=20)                       # código CIIU o número de renglón
+    titulo = models.CharField(max_length=200)
+    confianza = models.CharField(max_length=30, blank=True)
+    estado = models.CharField(max_length=12, choices=ESTADOS, default=SOLICITADA, db_index=True)
+    municipio_referencia = models.ForeignKey("muni.Municipio", on_delete=models.PROTECT, null=True, blank=True,
+                                             related_name="+")
+    evidencia = models.TextField(blank=True)
+    observaciones = models.TextField(blank=True)
+    # CIIU: {"tipo", "tarifa", "descripcion"} · RENGLON: {"signo", "reparto", "codigos": {"I","C","S"}} o {"codigo"}
+    parametros = models.JSONField(default=dict, blank=True)
+    resultado = models.JSONField(default=dict, blank=True)         # reproceso: antes / después
+    solicitado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    solicitado_en = models.DateTimeField(auto_now_add=True)
+    decidido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="+")
+    decidido_en = models.DateTimeField(null=True, blank=True)
+    aplicado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="+")
+    aplicado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-solicitado_en"]
+        verbose_name = "homologación"
+        verbose_name_plural = "homologaciones"
+        indexes = [models.Index(fields=["municipio", "estado"])]
+
+    def __str__(self):
+        return f"{self.municipio} · {self.titulo} ({self.get_estado_display()})"

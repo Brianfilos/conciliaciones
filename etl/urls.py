@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_envio, views_reporteria
+from . import views_resultado, views_cuadre, views, views_envio, views_reporteria
 
 urlpatterns = [
     path("procesos/", views.ProcesoListView.as_view(), name="proceso_list"),
@@ -21,5 +21,12 @@ urlpatterns = [
     path("configuracion/correo/vista-previa/", views_envio.ConfigCorreoVistaView.as_view(), name="config_correo_vista"),
     path("progreso/<int:ejecucion_id>/", views.ejecutar_progreso, name="ejecutar_progreso"),
     path("status/<int:ejecucion_id>/", views.ejecucion_status, name="ejecucion_status"),
+    path("cuadre/<int:proceso_id>/", views_cuadre.CuadreView.as_view(), name="cuadre"),
+    path("cuadre/<int:proceso_id>/solicitar-validacion/", views_cuadre.SolicitarValidacionView.as_view(), name="cuadre_solicitar_validacion"),
+    path("cuadre/<int:proceso_id>/soluciones/", views_cuadre.SolucionesView.as_view(), name="cuadre_soluciones"),
+    path("cuadre/<int:proceso_id>/<str:consecutivo>/reprocesar/", views_cuadre.ReprocesarRadicadoView.as_view(), name="cuadre_reprocesar"),
+    path("cuadre/<int:proceso_id>/<str:consecutivo>/", views_cuadre.CuadreDetalleView.as_view(), name="cuadre_detalle"),
+    path("ejecucion/<int:ejecucion_id>/", views_resultado.ResultadoEjecucionView.as_view(), name="resultado_ejecucion"),
+    path("ejecucion/<int:ejecucion_id>/reporte-errores/", views_resultado.ReporteErroresView.as_view(), name="reporte_errores"),
     path("limpiar/<int:proceso_id>/", views.LimpiarProcesoView.as_view(), name="limpiar_proceso"),
 ]

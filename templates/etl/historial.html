@@ -218,6 +218,7 @@
           <td class="cell-num">{{ ej.registros_duplicados }}</td>
           <td>
             <a href="{% url 'dashboard' ej.proceso.id %}" class="btn-ver">Ver datos</a>
+            <a href="{% url 'resultado_ejecucion' ej.pk %}" class="btn-ver">Resultado</a>
           </td>
         </tr>
         {% empty %}

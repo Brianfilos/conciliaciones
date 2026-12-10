@@ -24,4 +24,15 @@ def municipio_context(request):
             'logo_url': m.get_logo_url(),
             'todos_logos': m.get_todos_logos_urls(),
         })
+    if request.user.is_authenticated:
+        from accounts import permisos, roles
+        from accounts.middleware import municipios_seleccionables
+        sel = list(municipios_seleccionables(request.user))
+        es_super = permisos.es_superadmin(request.user)
+        if es_super or len(sel) > 1:
+            ctx['selector_municipios'] = sel
+            ctx['selector_todos'] = es_super
+        p = roles.permisos_de(request.user)
+        ctx['nav_admin'] = 'administracion__consultar' in p
+        ctx['nav_usuarios'] = 'usuarios__consultar' in p
     return ctx

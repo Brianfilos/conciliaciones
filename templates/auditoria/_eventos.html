@@ -1,0 +1,28 @@
+{% load etl_extras %}
+<div class="card shadow-sm"><div class="table-responsive tabla-fija">
+<table class="table table-sm table-hover mb-0 align-middle dashboard-table">
+  <thead><tr><th>Fecha</th><th>Usuario</th><th>Municipio</th><th>Acción</th><th>Objeto</th><th>Resultado</th><th>Detalle</th></tr></thead>
+  <tbody>
+  {% for e in filas %}
+  <tr>
+    <td class="small text-nowrap">{{ e.fecha|date:"d/m/Y H:i:s" }}</td>
+    <td class="small">{% if e.usuario %}{{ e.usuario.username }}{% else %}{{ e.usuario_texto|default:"sistema" }}{% endif %}</td>
+    <td class="small">{{ e.municipio.nombre|default:"—" }}</td>
+    <td class="small"><span class="text-muted">{{ e.modulo }} ·</span> {{ e.accion|humano }}{% if e.origen != "APP" %} <span class="cuadre-badge cuadre-sin_evaluar">{{ e.origen|lower }}</span>{% endif %}</td>
+    <td class="small">{{ e.objeto_repr|truncatechars:60 }}</td>
+    <td>{% if e.resultado == "OK" %}<span class="cuadre-badge cuadre-cuadrado">Confirmado</span>{% elif e.resultado == "DENEGADO" %}<span class="cuadre-badge cuadre-pendiente_validacion">Denegado</span>{% else %}<span class="cuadre-badge cuadre-error">{{ e.get_resultado_display }}</span>{% endif %}</td>
+    <td class="small">
+      {% if e.cambios or e.detalle or e.motivo %}
+      <details class="aud-det"><summary>{% if e.cambios %}{{ e.cambios|length }} cambio{{ e.cambios|length|pluralize }}{% else %}Ver{% endif %}</summary>
+        {% if e.motivo %}<div><strong>Motivo:</strong> {{ e.motivo }}</div>{% endif %}
+        {% for c in e.cambios %}<div><code>{{ c.campo }}</code>: <span class="text-muted">{{ c.antes|default_if_none:"∅" }}</span> → {{ c.despues|default_if_none:"∅" }}</div>{% endfor %}
+        {% if e.detalle %}<pre class="aud-json">{{ e.detalle|pprint }}</pre>{% endif %}
+        <div class="text-muted">id {{ e.pk }}{% if e.ip %} · IP {{ e.ip }}{% endif %}</div>
+      </details>
+      {% endif %}
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">Sin eventos con estos filtros.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>

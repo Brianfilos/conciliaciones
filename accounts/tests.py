@@ -254,3 +254,17 @@ class SeguridadLoginTests(TestCase):
         from django.core.exceptions import ValidationError
         with self.assertRaises(ValidationError):
             validate_password("Corta#12", self.u)
+
+
+class LogoutSoloPostTests(TestCase):
+    """S6: un GET a /logout/ no cierra la sesión (evita cierres forzados por enlaces de terceros)."""
+
+    def test_get_no_cierra_y_post_si(self):
+        from django.urls import reverse
+        from accounts.models import CustomUser
+        u = CustomUser.objects.create_user("s6user", "s6@x.invalid", "Clave-Segura-2026", rol="SUPERADMIN")
+        self.client.force_login(u)
+        self.client.get(reverse("logout"))
+        self.assertIn("_auth_user_id", self.client.session)
+        self.client.post(reverse("logout"))
+        self.assertNotIn("_auth_user_id", self.client.session)

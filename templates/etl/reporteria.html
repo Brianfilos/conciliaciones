@@ -3,7 +3,7 @@
 {% block title %}Reportería{% endblock %}
 {% block breadcrumb %} &rsaquo; <span>Reportería</span>{% endblock %}
 {% block tab_reporteria %}active {% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reporteria.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/reporteria.css' %}{{ static_v }}">{% endblock %}
 
 {% block content %}
 {% if not datos %}
@@ -109,6 +109,6 @@
   <div class="rp-tip" id="rp-tip" role="tooltip" hidden></div>
 </div>
 {{ datos|json_script:"rp-datos" }}
-<script src="{% static 'js/reporteria.js' %}"></script>
+<script src="{% static 'js/reporteria.js' %}{{ static_v }}"></script>
 {% endif %}
 {% endblock %}
