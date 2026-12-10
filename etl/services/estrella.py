@@ -319,8 +319,9 @@ class ProcesadorEstrella(ProcesadorBase):
     # ── RÉGIMEN SIMPLE (RST) ─────────────────────────────────────────────────
     # Fuente: "Informe Detallado Pagos (giros) ICAC" de DIAN (GIROS ICAC TERRITORIALES -
     # DETALLADO.xlsx). A diferencia de Auto/Rete/Declare, este archivo no trae un
-    # consecutivo propio por fila ni se cruza con GOBS: cada carga genera cuentas por
-    # cobrar nuevas (serie 908), una por giro.
+    # consecutivo propio por fila ni se cruza con GOBS. Se sube junto con el CXC de SOFINET:
+    # las declaraciones que ya tienen CXC 908 allá (mismo F2593 en la descripción) conservan
+    # su consecutivo, y las nuevas siguen después del 908 más alto (_asignar_consecutivos_rst).
     _PAT_ACTIVIDAD_RST = re.compile(r"Actividad [Gg]ravada (\d+)")
 
     def _col_rst(self, df, *claves):
@@ -394,36 +395,102 @@ class ProcesadorEstrella(ProcesadorBase):
             return pd.to_datetime(s_entero, format="%Y%m%d", errors="coerce")
         return pd.to_datetime(v, errors="coerce")
 
-    def _siguiente_consecutivo_rst(self, cuantos):
-        """El archivo de DIAN no trae consecutivo propio: se asignan números nuevos de
-        la serie 908, continuando donde vaya lo más alto entre (a) lo que ya tengamos
-        guardado en este proceso y (b) lo que ya exista en el CXC externo más reciente
-        (Auto/Rete/Declare comparten el mismo archivo SOFINET) — puede haber números 908
-        digitados allá a mano que todavía no están en nuestra base."""
-        from etl.models import EncabezadoCXC, InsumoEjecucion, Proceso
-        maximo = int(self.PREFIJO_RST + "0" * 7)  # piso de la serie: 9080000000
-        proceso = Proceso.objects.filter(municipio=self.municipio, codigo="REGIMEN_SIMPLE").first()
-        if proceso:
-            for c in EncabezadoCXC.objects.filter(
-                    proceso=proceso, consecutivo_cxc__startswith=self.PREFIJO_RST
-            ).values_list("consecutivo_cxc", flat=True):
-                try:
-                    maximo = max(maximo, int(c))
-                except ValueError:
+    # En SOFINET cada CXC 908 lleva el radicado (F2593) en la descripción:
+    # "DECLARACIÓN ICA RST CONSOLIDADO CON RADICADO 25934600957494, BIMESTRE 6-2021" (las
+    # viejas) o "... RADICADO F2593 No. 25936611647737 20/04/2026" (las que genera esta app).
+    _PAT_RADICADO_RST = re.compile(r"RADICADO(?:\s+F2593)?(?:\s+No\.?)?\s*(\d{8,})", re.I)
+
+    def _leer_cxc_908(self, path):
+        """Del CXC de SOFINET (sirven el reporte 'en un rango de fechas' y el 'por concepto',
+        que repite el encabezado en cada concepto): ({radicado: {consecutivo: estado}}, mayor 908)."""
+        import csv
+        mapa, maximo, cols = {}, 0, None
+        with open(path, encoding="latin1", newline="") as fh:
+            for row in csv.reader(fh):
+                up = [c.strip().upper() for c in row]
+                if "CONSECUTIVO" in up:
+                    cols = {k: (up.index(k) if k in up else None) for k in ("CONSECUTIVO", "DESCRIPCION", "ESTADO")}
                     continue
-        ultimo_insumo = (InsumoEjecucion.objects
-            .filter(insumo_def__nombre_campo="cxc_csv",
-                    insumo_def__proceso__municipio=self.municipio)
-            .order_by("-ejecucion__fecha_inicio").first())
-        if ultimo_insumo:
+                if not cols or len(row) <= cols["CONSECUTIVO"]:
+                    continue
+                consec = row[cols["CONSECUTIVO"]].strip()
+                if not (consec.isdigit() and consec.startswith(self.PREFIJO_RST)):
+                    continue
+                maximo = max(maximo, int(consec))
+                i_desc, i_est = cols["DESCRIPCION"], cols["ESTADO"]
+                m = self._PAT_RADICADO_RST.search(row[i_desc]) if i_desc is not None and i_desc < len(row) else None
+                if m:
+                    estado = row[i_est].strip().upper() if i_est is not None and i_est < len(row) else ""
+                    mapa.setdefault(m.group(1), {})[consec] = estado
+        return mapa, maximo
+
+    def _cxc_rst(self):
+        """El CXC de SOFINET que se subió con esta carga; si no vino, el último que se haya
+        guardado de cualquier proceso de La Estrella (comportamiento anterior)."""
+        if self.archivos.get("cxc_csv"):
+            return self._leer_cxc_908(self.archivos["cxc_csv"])
+        from etl.models import InsumoEjecucion
+        ultimo = (InsumoEjecucion.objects
+                  .filter(insumo_def__nombre_campo="cxc_csv", insumo_def__proceso__municipio=self.municipio)
+                  .order_by("-ejecucion__fecha_inicio").first())
+        if ultimo:
             try:
-                cxc = self._load_cxc_de(ultimo_insumo.archivo.path)
-                rst = cxc[cxc["CONSECUTIVO"].astype(str).str.startswith(self.PREFIJO_RST)]
-                if not rst.empty:
-                    maximo = max(maximo, rst["CONSECUTIVO"].astype(int).max())
-            except Exception:
-                pass  # si el CXC externo no se puede leer, se sigue solo con lo propio
-        return [str(maximo + 1 + i).zfill(10) for i in range(cuantos)]
+                return self._leer_cxc_908(ultimo.archivo.path)
+            except OSError:
+                pass
+        return {}, 0
+
+    def _rst_en_base(self):
+        """({f2593: consecutivo}, mayor 908) de lo que ya está en este proceso."""
+        from etl.models import EncabezadoCXC
+        mapa, maximo = {}, 0
+        for consec, extra, desc in (EncabezadoCXC.objects
+                                    .filter(proceso__municipio=self.municipio, proceso__codigo="REGIMEN_SIMPLE",
+                                            consecutivo_cxc__startswith=self.PREFIJO_RST)
+                                    .order_by("consecutivo_cxc")
+                                    .values_list("consecutivo_cxc", "datos_extra", "descripcion")):
+            try:
+                maximo = max(maximo, int(consec))
+            except ValueError:
+                continue
+            f = (extra or {}).get("f2593") or ""
+            if not f:
+                m = self._PAT_RADICADO_RST.search(desc or "")
+                f = m.group(1) if m else ""
+            if f:
+                mapa.setdefault(f, consec)
+        return mapa, maximo
+
+    def _asignar_consecutivos_rst(self, f2593s):
+        """Un consecutivo por fila, respetando los ya creados (la llave es el F2593 de la fila):
+          1. si SOFINET ya tiene una CXC 908 con ese radicado (no anulada) → esa, con su estado;
+          2. si ya está en nuestra base pero aún no en SOFINET → la misma, marcada NUEVA;
+          3. si no → número nuevo después del 908 más alto entre SOFINET y la base, NUEVA.
+        Las filas sin F2593 siempre son cuentas nuevas. Devuelve [(consecutivo, estado_cxc)],
+        con None en las filas cuyo F2593 ya salió antes en el mismo archivo (se omiten)."""
+        cxc, max_cxc = self._cxc_rst()
+        base, max_base = self._rst_en_base()
+        siguiente = max(int(self.PREFIJO_RST + "0" * 7), max_cxc, max_base) + 1
+        vistos, salida = set(), []
+        for f in f2593s:
+            clave = f if f and f != "0" else None
+            if clave and clave in vistos:
+                salida.append(None)
+                continue
+            if clave:
+                vistos.add(clave)
+            vivos = {c: e for c, e in (cxc.get(clave) or {}).items() if e != "ANULADO"}
+            if vivos:
+                consec = min(vivos)
+                salida.append((consec, vivos[consec] or "EN SOFINET"))
+            elif clave and clave in base:
+                salida.append((base[clave], self.ESTADO_RST_NUEVA))
+            else:
+                salida.append((str(siguiente).zfill(10), self.ESTADO_RST_NUEVA))
+                siguiente += 1
+        return salida
+
+    ESTADO_RST_NUEVA = "NUEVA - PENDIENTE CARGUE"
 
     def _regimen_simple(self):
         dec = self._leer_rst()
@@ -458,11 +525,14 @@ class ProcesadorEstrella(ProcesadorBase):
                                          "estado_pago", "estado_cxc", "datos_extra"]), self._empty_det()
 
         slots = self._slots_actividad_rst(dec)
-        consecutivos = self._siguiente_consecutivo_rst(len(dec))
+        asignados = self._asignar_consecutivos_rst(
+            [self._limpiar_id_rst(v) for v in dec[col_f2593]] if col_f2593 else [""] * len(dec))
 
         filas_enc, filas_det = [], []
         for i, (_, row) in enumerate(dec.iterrows()):
-            consec = consecutivos[i]
+            if asignados[i] is None:
+                continue  # el mismo F2593 repetido dentro del archivo: ya se tomó la primera fila
+            consec, estado_cxc = asignados[i]
 
             # Impuesto declarado por tipo de actividad (base del reparto, no el valor a
             # cobrar: ver nota más abajo). Se suman TODAS las actividades que traiga la
@@ -544,7 +614,9 @@ class ProcesadorEstrella(ProcesadorBase):
                 # DIAN ya le giró esta plata al municipio antes de que exista este reporte
                 # (trae fecha de giro y de pago del contribuyente diligenciadas): se carga
                 # como pagada, no como pendiente de cobro.
-                "estado_pago": "PAGO REALIZADO", "estado_cxc": "",
+                "estado_pago": "PAGO REALIZADO",
+                # En SOFINET → su estado allá; si no, "NUEVA - PENDIENTE CARGUE" (lo que hay que subir).
+                "estado_cxc": estado_cxc,
                 "datos_extra": {"ano": ano, "periodo": periodo, "f2593": f2593},
             })
 

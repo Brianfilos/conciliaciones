@@ -1540,6 +1540,77 @@ class ProcesadorEstrellaRegimenSimpleTests(TestCase):
         self.assertEqual(len(set(registros.values_list("consecutivo_cxc", flat=True))), 2)
 
 
+class RegimenSimpleRespetaConsecutivosTests(ProcesadorEstrellaRegimenSimpleTests):
+    """Con el CXC de SOFINET que se sube junto al archivo de DIAN: las declaraciones ya
+    creadas (mismo F2593 en la descripción de una CXC 908) conservan su consecutivo y las
+    nuevas siguen después del 908 más alto. Formato real del reporte 'por concepto', que
+    repite el encabezado en cada concepto."""
+
+    def _cxc(self, filas):
+        import tempfile, os
+        lineas = [",,,MUNICIPIO DE LA ESTRELLA,,,,,,,,,"]
+        concepto = None
+        for consec, estado, desc, conc in filas:
+            if conc != concepto:
+                concepto = conc
+                lineas += [f"CONCEPTO,{conc},,NOMBRE,X,,,,,,,,",
+                           "F. COBRO,F. VENCIMIENTO,ESTADO,TERCERO,NOMBRE,CONSECUTIVO,FECHA,C. COSTOS,DESCRIPCION,CANTIDAD,V. TOTAL,V. SALDO,V. UNITARIO"]
+            lineas.append(f'29/10/2026,30/10/2026,{estado},900,EMPRESA,{consec},29/10/2026,07,"{desc}",1,"1,00","0,00","1,00"')
+        tf = tempfile.NamedTemporaryFile(suffix=".csv", delete=False)
+        tf.write("\n".join(lineas).encode("latin1"))
+        tf.close()
+        self.addCleanup(lambda: os.remove(tf.name))
+        return tf.name
+
+    def _fila_f(self, f2593, doc="900100100"):
+        return self._fila(**{"Número de documento contribuyente que paga ICAC": doc,
+                             "Nombre o Razón Social del Contribuyente": "EMPRESA SAS",
+                             "Número formulario F2593": f2593,
+                             "Pago Total ICAC para este municipio o distrito": 1000,
+                             "Código CIIU - Actividad Gravada 1": "4111", "Impuesto - Actividad gravada 1": 1000})
+
+    def _procesar_con_cxc(self, filas, cxc):
+        from etl.services.estrella import ProcesadorEstrella
+        p = ProcesadorEstrella("REGIMEN_SIMPLE", {"declaraciones": self._archivo(filas), "cxc_csv": cxc}, self.mun)
+        return p.procesar()
+
+    def test_existentes_conservan_su_consecutivo_y_las_nuevas_siguen_al_mayor(self):
+        cxc = self._cxc([
+            ("9080005400", "CANCELADO", "RÉGIMEN SIMPLE ICA AÑO GRAVABLE 2025 PERIODO 4 RADICADO F2593 No. 25936611647737 20/04/2026", "HDA732"),
+            ("9080000030", "CANCELADO", "DECLARACIÓN ICA RST CONSOLIDADO CON RADICADO 25934602115679, BIMESTRE 6-2021", "HDA734"),
+            ("9080005402", "APROBADO", "RÉGIMEN SIMPLE ICA AÑO GRAVABLE 2025 PERIODO 1 RADICADO F2593 No. 2604601942338", "IntICOM"),
+        ])
+        enc, _ = self._procesar_con_cxc(
+            [self._fila_f(25936611647737), self._fila_f(25934602115679), self._fila_f(25936699999999)], cxc)
+        por_f = dict(zip(enc["datos_extra"].map(lambda d: d["f2593"]), zip(enc["consecutivo_cxc"], enc["estado_cxc"])))
+        self.assertEqual(por_f["25936611647737"], ("9080005400", "CANCELADO"))
+        self.assertEqual(por_f["25934602115679"], ("9080000030", "CANCELADO"))
+        self.assertEqual(por_f["25936699999999"], ("9080005403", "NUEVA - PENDIENTE CARGUE"))
+
+    def test_si_en_sofinet_solo_esta_anulada_se_crea_de_nuevo(self):
+        cxc = self._cxc([("9080005400", "ANULADO", "RADICADO F2593 No. 25936611647737", "HDA732")])
+        enc, _ = self._procesar_con_cxc([self._fila_f(25936611647737)], cxc)
+        self.assertEqual(enc.iloc[0]["consecutivo_cxc"], "9080005401")
+        self.assertEqual(enc.iloc[0]["estado_cxc"], "NUEVA - PENDIENTE CARGUE")
+
+    def test_ya_cargada_en_la_app_pero_no_en_sofinet_conserva_su_numero(self):
+        from etl.models import EncabezadoCXC, Ejecucion
+        u = get_user_model().objects.create_user("rstb", "rstb@example.com", "Rst#2026", municipio=self.mun)
+        ej = Ejecucion.objects.create(proceso=self.proceso, usuario=u)
+        EncabezadoCXC.objects.create(proceso=self.proceso, ejecucion=ej, consecutivo_cxc="9080005450",
+                                     datos_extra={"f2593": "25936615170997"})
+        cxc = self._cxc([("9080005402", "APROBADO", "RADICADO F2593 No. 1111111111111", "HDA732")])
+        enc, _ = self._procesar_con_cxc([self._fila_f(25936615170997), self._fila_f(25936600000001)], cxc)
+        self.assertEqual(list(enc["consecutivo_cxc"]), ["9080005450", "9080005451"])
+        self.assertTrue((enc["estado_cxc"] == "NUEVA - PENDIENTE CARGUE").all())
+
+    def test_el_mismo_f2593_repetido_en_el_archivo_sale_una_sola_vez(self):
+        cxc = self._cxc([("9080000010", "APROBADO", "otra cosa", "HDA732")])
+        enc, _ = self._procesar_con_cxc([self._fila_f(25936600000001), self._fila_f(25936600000001)], cxc)
+        self.assertEqual(len(enc), 1)
+        self.assertEqual(enc.iloc[0]["consecutivo_cxc"], "9080000011")
+
+
 class ProcesadorEnvigadoColumnasGobsTests(TestCase):
     """El NIT/nombre de la declaración de Envigado debe ser el del ESTABLECIMIENTO/
     contribuyente ("CedulaNIT del productor"/"Nombre del productor", que llegan del cruce
